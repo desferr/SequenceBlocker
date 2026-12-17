@@ -1,4 +1,5 @@
 using SequenceBlocker.Core.Common;
+using SequenceBlocker.Core.Model.Frames;
 
 namespace SequenceBlocker.Core.Model;
 
@@ -25,5 +26,11 @@ public sealed class Diagram
         Canvas = Guard.NotNull(canvas, nameof(canvas));
         Description = description;
     }
-    public static Diagram CreateEmpty(string name, int sizeWidth, int sizeHeight, string description = "") => new(name, new Canvas(sizeWidth, sizeHeight), description);
+    public static Diagram CreateEmpty(string name, int sizeWidth, int sizeHeight, string description = "")
+    {
+        var canvas = new Canvas(sizeWidth, sizeHeight);
+        var main = new MainFrame(canvas.GetCell(0, 0), canvas.GetCell(sizeWidth - 1, sizeHeight - 1), name);
+        canvas.AddFrame(main);
+        return new Diagram(name, canvas, description);
+    }
 }

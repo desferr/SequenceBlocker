@@ -18,7 +18,7 @@ public abstract class Frame
         ToCell = toCell;
     }
 
-    public void SetBounds(Cell fromCell, Cell toCell)
+    internal void SetBounds(Cell fromCell, Cell toCell)
     {
         ValidateBounds(fromCell, toCell);
         OnBoundsChanging(fromCell, toCell);
@@ -33,4 +33,6 @@ public abstract class Frame
         Guard.NotNull(to, nameof(to));
         if (from.PosX > to.PosX || from.PosY > to.PosY) throw new ArgumentException("fromCell must be the left of and above toCell (or coincide with it)");
     }
+
+    internal virtual string? CheckBounds(Cell newFrom, Cell newTo) => null;
 }

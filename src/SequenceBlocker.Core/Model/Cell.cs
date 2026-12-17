@@ -7,7 +7,7 @@ public sealed class Cell
     public int PosX { get; }
     public int PosY { get; }
 
-    public Block? Block { get; set; }
+    public Block? Block { get; internal set; }
     public bool IsEmpty => Block is null;
 
     internal Cell(int posX, int posY)

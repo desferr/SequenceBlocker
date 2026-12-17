@@ -13,12 +13,12 @@ public sealed class Activity : Block
     public ActivityType Type
     {
         get => _type;
-        set => _type = Guard.Defined(value, nameof(value));
+        internal set => _type = Guard.Defined(value, nameof(value));
     }
     public int Depth
     {
         get => _depth;
-        set => _depth = Guard.NonNegative(value, nameof(value));
+        internal set => _depth = Guard.NonNegative(value, nameof(value));
     }
     public IReadOnlyList<Message> Messages => _messages;
 
@@ -29,10 +29,10 @@ public sealed class Activity : Block
         if (messages is not null) foreach (var m in messages) AddMessage(m);
     }
 
-    public void AddMessage(Message message) => _messages.Add(Guard.NotNull(message, nameof(message)));
-    public void InsertMessage(int index, Message message) => _messages.Insert(index, Guard.NotNull(message, nameof(message)));
-    public bool RemoveMessage(Message message) => _messages.Remove(message);
-    public void RemoveMessageAt(int index) => _messages.RemoveAt(index);
-    public void ReplaceMessage(int index, Message message) => _messages[index] = Guard.NotNull(message, nameof(message));
+    internal void AddMessage(Message message) => _messages.Add(Guard.NotNull(message, nameof(message)));
+    internal void InsertMessage(int index, Message message) => _messages.Insert(index, Guard.NotNull(message, nameof(message)));
+    internal bool RemoveMessage(Message message) => _messages.Remove(message);
+    internal void RemoveMessageAt(int index) => _messages.RemoveAt(index);
+    internal void ReplaceMessage(int index, Message message) => _messages[index] = Guard.NotNull(message, nameof(message));
     public bool HasMessage(MessageType type) => _messages.Any(m => m.Type == type);
 }

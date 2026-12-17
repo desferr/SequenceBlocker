@@ -3,4 +3,7 @@
     <TargetFramework>net9.0</TargetFramework>
     <RootNamespace>SequenceBlocker.Core</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SequenceBlocker.Tests" />
+  </ItemGroup>
 </Project>

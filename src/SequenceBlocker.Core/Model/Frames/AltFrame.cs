@@ -38,4 +38,10 @@ public sealed class AltFrame : Frame
             previous = d;
         }
     }
+
+    internal override string? CheckBounds(Cell newFrom, Cell newTo)
+    {
+        int rows = newTo.PosY - newFrom.PosY + 1;
+        return Delimiters[^1] > rows - 1 ? $"AltFrame contains {_conditions.Length} segments, and they do not fit into {rows} row(s)." : null;
+    }
 }
