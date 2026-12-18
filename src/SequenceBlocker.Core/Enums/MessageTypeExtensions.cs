@@ -13,4 +13,5 @@ public static class MessageTypeExtensions
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown message type.")
     };
     public static MessageSlot? GetSlotInCellBelow(this MessageType type) => type is MessageType.AddDepth or MessageType.RemoveDepth ? MessageSlot.TopRight : null;
+    public static bool IsCall(this MessageType type) => type is MessageType.FromLeft or MessageType.ToRight or MessageType.AddDepth or MessageType.AddDepthFromRight or MessageType.AddDepthToLeft;
 }

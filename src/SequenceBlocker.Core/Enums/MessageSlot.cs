@@ -6,5 +6,6 @@ public enum MessageSlot
     BottomLeft,
     TopRight,
     BottomRight,
-    CenterRight
+    CenterRight,
+    CenterLeft
 }

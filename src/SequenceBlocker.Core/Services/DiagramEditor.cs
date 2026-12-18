@@ -240,6 +240,7 @@ public sealed class DiagramEditor
         MessageSlot.TopRight => "top right",
         MessageSlot.BottomRight => "bottom right",
         MessageSlot.CenterRight => "center right",
+        MessageSlot.CenterLeft => "center left",
         _ => slot.ToString()
     };
 }
