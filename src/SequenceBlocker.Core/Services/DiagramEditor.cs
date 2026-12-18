@@ -243,4 +243,27 @@ public sealed class DiagramEditor
         MessageSlot.CenterLeft => "center left",
         _ => slot.ToString()
     };
+
+    internal void LoadBlockUnchecked(int x, int y, Block block) => Canvas.GetCell(x, y).Block = block;
+    internal void LoadFrameUnchecked(Frame frame) => Canvas.AddFrame(frame);
+    internal void FinishLoad() => DepthRecalculator.RecalculateAll(Canvas);
+
+    internal string? CheckWholeDiagram()
+    {
+        foreach (var cell in Canvas.Cells)
+        {
+            if (cell.Block is not Activity activity) continue;
+            var error = CheckMessageSlots(cell.PosX, cell.PosY, activity.Messages);
+            if (error is not null) return error;
+        }
+
+        foreach (var frame in Canvas.Frames)
+        {
+            if (frame is MainFrame) continue;
+            var error = FrameRules.CheckPlacement(Canvas, frame, frame.FromCell, frame.ToCell);
+            if (error is not null) return error;
+        }
+
+        return null;
+    }
 }
