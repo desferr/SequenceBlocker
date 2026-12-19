@@ -5,8 +5,10 @@ using SequenceBlocker.Core.Model.Blocks;
 using SequenceBlocker.Core.Model.Frames;
 using SequenceBlocker.Core.Serialization;
 using SequenceBlocker.Core.Services;
+using SequenceBlocker.Tests.Samples;
 using System.Text;
 using System.Text.Json;
+using static SequenceBlocker.Tests.TestHelpers;
 
 namespace SequenceBlocker.Tests.Serialization;
 
@@ -378,5 +380,16 @@ public class DiagramSerializerTests
     {
         string path = Path.Combine(Path.GetTempPath(), $"nope-{Guid.NewGuid():N}.seqd");
         Assert.Throws<FileNotFoundException>(() => DiagramSerializer.Load(path));
+    }
+
+    [Fact]
+    public void RoundTrip_ActivitySingle()
+    {
+        var e = NewEditor();
+        e.SetBlock(1, 1, new Activity(ActivityType.Single));
+
+        string json = ToJson(e.Diagram);
+        Assert.Contains("\"type\": \"single\"", json);
+        Assert.Equal(ActivityType.Single, ((Activity)LoadOk(json).Canvas.GetCell(1, 1).Block!).Type);
     }
 }

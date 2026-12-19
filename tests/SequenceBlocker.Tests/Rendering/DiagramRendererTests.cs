@@ -1,9 +1,11 @@
-using System.Drawing;
 using SequenceBlocker.Core.Enums;
+using SequenceBlocker.Core.Model;
 using SequenceBlocker.Core.Model.Blocks;
 using SequenceBlocker.Core.Services;
 using SequenceBlocker.Rendering;
-using SequenceBlocker.Tests.Serialization;
+using SequenceBlocker.Tests.Samples;
+using System.Drawing;
+using System.Drawing.Imaging;
 using Xunit.Abstractions;
 using static SequenceBlocker.Tests.TestHelpers;
 
@@ -195,6 +197,64 @@ public class DiagramRendererTests(ITestOutputHelper output)
         Assert.False(HasInk(bmp, 488, 70, 492, 139));
     }
 
+    [Fact]
+    public void ActivitySingle_HasBothBorders()
+    {
+        var e = NewEditor(4, 4);
+        e.SetBlock(1, 1, new Activity(ActivityType.Single));
+        using var bmp = Render(e);
+
+        Assert.True(HasInk(bmp, 205, 69, 215, 71));
+        Assert.True(HasInk(bmp, 205, 139, 215, 141));
+    }
+
+    [Fact]
+    public void NestedActivity_OneCell_IsClosedRectangle()
+    {
+        var e = NewEditor(4, 6);
+        e.Put(1, 1, ActivityType.Start, Msg(MessageType.AddDepth));
+        e.Put(1, 2, ActivityType.Standard, Msg(MessageType.RemoveDepth));
+        e.Put(1, 3, ActivityType.End);
+        Assert.Equal(1, e.ActivityAt(1, 2).Depth);
+
+        using var bmp = Render(e);
+
+        Assert.True(HasInk(bmp, 219, 139, 222, 141));
+        Assert.True(HasInk(bmp, 219, 209, 222, 211));
+    }
+
+    [Fact]
+    public void NestedActivity_TwoCells_HasBordersOnlyAtTheEnds()
+    {
+        var e = NewEditor(4, 6);
+        e.Put(1, 1, ActivityType.Start, Msg(MessageType.AddDepth));
+        e.Put(1, 2, ActivityType.Standard);
+        e.Put(1, 3, ActivityType.Standard, Msg(MessageType.RemoveDepth));
+        e.Put(1, 4, ActivityType.End);
+
+        using var bmp = Render(e);
+
+        Assert.True(HasInk(bmp, 219, 139, 222, 141));
+        Assert.False(HasInk(bmp, 219, 207, 222, 213));
+        Assert.True(HasInk(bmp, 219, 279, 222, 281));
+    }
+
+    [Fact]
+    public void NestedActivity_BeyondVisualDepthLimit_HasNoBordersBetweenCoincidingLevels()
+    {
+        var settings = new RenderSettings { MaxVisualDepth = 1 };
+        var e = NewEditor(4, 8);
+        e.Put(1, 1, ActivityType.Start, Msg(MessageType.AddDepth));
+        e.Put(1, 2, ActivityType.Standard, Msg(MessageType.AddDepth));
+        e.Put(1, 3, ActivityType.Standard, Msg(MessageType.AddDepth));
+        Assert.Equal(2, e.ActivityAt(1, 3).Depth);
+
+        using var renderer = new DiagramRenderer(settings);
+        using var bmp = renderer.RenderToBitmap(e.Diagram);
+
+        Assert.False(HasInk(bmp, 219, 207, 222, 213));
+    }
+
     [Fact(Skip = "Test with manual review")]
     public void Preview_SampleDiagram_ToPng()
     {
@@ -202,6 +262,17 @@ public class DiagramRendererTests(ITestOutputHelper output)
         using var bmp = renderer.RenderToBitmap(SampleDiagram.Build(), 1f, showGrid: true);
 
         string path = Path.Combine(Path.GetTempPath(), "sequenceblocker-preview.png");
+        bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        output.WriteLine(path);
+    }
+
+    [Fact(Skip = "Test with manual review")]
+    public void Preview_OrderCheckout_ToPng()
+    {
+        using var renderer = new DiagramRenderer(new RenderSettings());
+        using var bmp = renderer.RenderToBitmap(OrderCheckoutDiagram.Build(), 1f, showGrid: true);
+
+        string path = Path.Combine(Path.GetTempPath(), "sequenceblocker-order-checkout.png");
         bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         output.WriteLine(path);
     }

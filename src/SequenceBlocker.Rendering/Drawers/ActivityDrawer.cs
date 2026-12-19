@@ -14,10 +14,14 @@ internal sealed class ActivityDrawer : IDrawer
             {
                 if (c.Canvas.GetCell(x, y).Block is not Activity activity) continue;
 
-                int level = c.Geo.VisualDepth(activity.Depth);
+                int deepest = c.Geo.VisualDepth(activity.Depth);
 
-                for (int l = 0; l < level; l++) DrawLevel(c, c.Geo.ActivityRect(x, y, l), drawTop: false, drawBottom: false);
-                DrawLevel(c, c.Geo.ActivityRect(x, y, level), drawTop: activity.Type == ActivityType.Start, drawBottom: activity.Type == ActivityType.End);
+                for (int level = 0; level <= deepest; level++)
+                {
+                    var (top, bottom) = level == 0 ? BaseBorders(activity.Type) : (!HasLevel(c, x, y - 1, level), !HasLevel(c, x, y + 1, level));
+
+                    DrawLevel(c, c.Geo.ActivityRect(x, y, level), top, bottom);
+                }
             }
         }
     }
@@ -30,4 +34,15 @@ internal sealed class ActivityDrawer : IDrawer
         if (drawTop) c.G.DrawLine(c.Res.Line, r.Left, r.Top, r.Right, r.Top);
         if (drawBottom) c.G.DrawLine(c.Res.Line, r.Left, r.Bottom, r.Right, r.Bottom);
     }
+
+    private static (bool Top, bool Bottom) BaseBorders(ActivityType type) => type switch
+    {
+        ActivityType.Start => (true, false),
+        ActivityType.Standard => (false, false),
+        ActivityType.End => (false, true),
+        ActivityType.Single => (true, true),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown activity type.")
+    };
+
+    private static bool HasLevel(RenderContext c, int x, int y, int level) => c.Canvas.TryGetCell(x, y)?.Block is Activity a && c.Geo.VisualDepth(a.Depth) >= level;
 }

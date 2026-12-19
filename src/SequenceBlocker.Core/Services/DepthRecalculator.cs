@@ -30,10 +30,9 @@ public static class DepthRecalculator
                 d = 0;
                 continue;
             }
-            d += Count(activity, MessageType.AddDepthFromRight) - Count(activity, MessageType.RemoveDepthFromRight);
-            d = FixNegative(d, x, y, issues);
+            d += Count(activity, MessageType.AddDepthFromRight);
             activity.Depth = d;
-            d += Count(activity, MessageType.AddDepth) - Count(activity, MessageType.RemoveDepth);
+            d += Count(activity, MessageType.AddDepth) - Count(activity, MessageType.RemoveDepth) - Count(activity, MessageType.RemoveDepthFromRight);
             d = FixNegative(d, x, y, issues);
         }
         if (d != 0) issues.Add(new DepthIssue(x, canvas.SizeHeight - 1, $"The column has ended, but the nesting has not been closed (depth {d})."));

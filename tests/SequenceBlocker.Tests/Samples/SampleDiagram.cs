@@ -5,7 +5,7 @@ using SequenceBlocker.Core.Model.Frames;
 using SequenceBlocker.Core.Services;
 using static SequenceBlocker.Tests.TestHelpers;
 
-namespace SequenceBlocker.Tests.Serialization;
+namespace SequenceBlocker.Tests.Samples;
 
 internal static class SampleDiagram
 {

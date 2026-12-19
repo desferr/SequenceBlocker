@@ -24,14 +24,16 @@ public class DepthRecalculatorTests
     }
 
     [Fact]
-    public void FromRightMessages_ChangeDepthOfCurrentCell()
+    public void AddDepthFromRight_RaisesCurrentCell_RemoveDepthFromRight_LowersFromNextCell()
     {
         var e = NewEditor(3, 6);
         e.Put(1, 1, ActivityType.Start, Msg(MessageType.AddDepthFromRight));
-        e.Put(1, 2, ActivityType.End, Msg(MessageType.RemoveDepthFromRight));
+        e.Put(1, 2, ActivityType.Standard, Msg(MessageType.RemoveDepthFromRight));
+        e.Put(1, 3, ActivityType.End);
 
         Assert.Equal(1, e.ActivityAt(1, 1).Depth);
-        Assert.Equal(0, e.ActivityAt(1, 2).Depth);
+        Assert.Equal(1, e.ActivityAt(1, 2).Depth);
+        Assert.Equal(0, e.ActivityAt(1, 3).Depth);
     }
 
     [Fact]

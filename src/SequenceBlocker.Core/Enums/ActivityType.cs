@@ -4,5 +4,6 @@ public enum ActivityType
 {
     Start,
     Standard,
-    End
+    End,
+    Single
 }
