@@ -1,0 +1,208 @@
+using System.Drawing;
+using SequenceBlocker.Core.Enums;
+using SequenceBlocker.Core.Model.Blocks;
+using SequenceBlocker.Core.Services;
+using SequenceBlocker.Rendering;
+using SequenceBlocker.Tests.Serialization;
+using Xunit.Abstractions;
+using static SequenceBlocker.Tests.TestHelpers;
+
+namespace SequenceBlocker.Tests.Rendering;
+
+public class DiagramRendererTests(ITestOutputHelper output)
+{
+    private static Bitmap Render(DiagramEditor e, bool grid = false, float scale = 1f)
+    {
+        using var renderer = new DiagramRenderer(new RenderSettings());
+        return renderer.RenderToBitmap(e.Diagram, scale, grid);
+    }
+
+    private static bool HasInk(Bitmap bmp, int left, int top, int right, int bottom)
+    {
+        for (int y = Math.Max(0, top); y <= Math.Min(bmp.Height - 1, bottom); y++)
+            for (int x = Math.Max(0, left); x <= Math.Min(bmp.Width - 1, right); x++)
+                if (bmp.GetPixel(x, y).ToArgb() != Color.White.ToArgb())
+                    return true;
+        return false;
+    }
+
+    [Fact]
+    public void EmptyDiagram_IsBlank_WithoutGrid()
+    {
+        using var bmp = Render(NewEditor(4, 4));
+        Assert.Equal(560, bmp.Width);
+        Assert.Equal(280, bmp.Height);
+        Assert.False(HasInk(bmp, 0, 0, bmp.Width - 1, bmp.Height - 1));
+    }
+
+    [Fact]
+    public void Grid_DrawsCellBorders_OnlyWhenEnabled()
+    {
+        var e = NewEditor(4, 4);
+        using var without = Render(e, grid: false);
+        using var with = Render(e, grid: true);
+
+        Assert.False(HasInk(without, 139, 100, 141, 101));
+        Assert.True(HasInk(with, 139, 100, 141, 101));
+    }
+
+    [Fact]
+    public void StandardLifeline_DrawsDashedAxis_AndNothingElse()
+    {
+        var e = NewEditor(4, 4);
+        e.SetBlock(1, 1, Lifeline.Standard());
+        using var bmp = Render(e);
+
+        Assert.True(HasInk(bmp, 208, 70, 212, 139));
+        Assert.False(HasInk(bmp, 141, 70, 200, 139));
+        Assert.False(HasInk(bmp, 220, 70, 279, 139));
+        Assert.False(HasInk(bmp, 0, 0, 559, 66));
+    }
+
+    [Fact]
+    public void StartAndNewborn_PlaceObjectBoxDifferently()
+    {
+        var info = new ObjectInfo("Order", "o");
+
+        var start = NewEditor(4, 4);
+        start.SetBlock(1, 1, Lifeline.Start(info));
+        using var startBmp = Render(start);
+
+        var born = NewEditor(4, 4);
+        born.SetBlock(1, 1, Lifeline.Newborn(info));
+        using var bornBmp = Render(born);
+
+        Assert.True(HasInk(startBmp, 160, 76, 170, 79));
+        Assert.False(HasInk(bornBmp, 160, 76, 170, 79));
+        Assert.True(HasInk(bornBmp, 160, 86, 170, 89));
+    }
+
+    [Fact]
+    public void EndLifeline_DrawsCross_AtCellCenter()
+    {
+        var e = NewEditor(4, 4);
+        e.SetBlock(1, 1, Lifeline.End());
+        using var bmp = Render(e);
+
+        Assert.True(HasInk(bmp, 204, 99, 216, 111));
+        Assert.False(HasInk(bmp, 150, 113, 270, 139));
+    }
+
+    [Fact]
+    public void ActivityStart_HasTopBorder_ButNoBottom()
+    {
+        var e = NewEditor(4, 4);
+        e.SetBlock(1, 1, new Activity(ActivityType.Start));
+        using var bmp = Render(e);
+
+        Assert.True(HasInk(bmp, 205, 69, 215, 71));
+        Assert.False(HasInk(bmp, 205, 138, 215, 142));
+        Assert.True(HasInk(bmp, 202, 90, 204, 120));
+        Assert.True(HasInk(bmp, 216, 90, 218, 120));
+    }
+
+    [Fact]
+    public void ActivityEnd_HasBottomBorder_ButNoTop()
+    {
+        var e = NewEditor(4, 4);
+        e.SetBlock(1, 1, new Activity(ActivityType.End));
+        using var bmp = Render(e);
+
+        Assert.False(HasInk(bmp, 205, 68, 215, 72));
+        Assert.True(HasInk(bmp, 205, 139, 215, 141));
+    }
+
+    [Fact]
+    public void ActivityStandard_HasOnlySideBorders()
+    {
+        var e = NewEditor(4, 4);
+        e.SetBlock(1, 1, new Activity(ActivityType.Standard));
+        using var bmp = Render(e);
+
+        Assert.False(HasInk(bmp, 205, 68, 215, 72));
+        Assert.False(HasInk(bmp, 205, 138, 215, 142));
+        Assert.True(HasInk(bmp, 202, 90, 204, 120));
+    }
+
+    [Fact]
+    public void ActivityCoversLifelineAxis_ButNotWhenAbsent()
+    {
+        var e = NewEditor(4, 4);
+        e.SetBlock(1, 1, new Activity(ActivityType.Standard));
+        using var bmp = Render(e);
+
+        Assert.False(HasInk(bmp, 207, 90, 213, 120));
+    }
+
+    [Fact]
+    public void NestedActivity_IsShiftedRight_AndParentContinuesBehindIt()
+    {
+        var e = NewEditor(4, 5);
+        e.Put(1, 1, ActivityType.Start, Msg(MessageType.AddDepth));
+        e.Put(1, 2, ActivityType.Standard);
+        Assert.Equal(1, e.ActivityAt(1, 2).Depth);
+
+        using var bmp = Render(e);
+
+        Assert.True(HasInk(bmp, 202, 160, 204, 190));
+        Assert.True(HasInk(bmp, 209, 160, 211, 190));
+        Assert.True(HasInk(bmp, 223, 160, 225, 190));
+    }
+
+    [Fact]
+    public void Scale_MultipliesBitmapSize()
+    {
+        using var bmp = Render(NewEditor(4, 4), scale: 2f);
+        Assert.Equal(1120, bmp.Width);
+        Assert.Equal(560, bmp.Height);
+    }
+
+    [Fact]
+    public void TooLargeBitmap_ThrowsInsteadOfRunningOutOfMemory()
+    {
+        var e = NewEditor(300, 4);
+        using var renderer = new DiagramRenderer(new RenderSettings());
+        Assert.Throws<InvalidOperationException>(() => renderer.RenderToBitmap(e.Diagram));
+    }
+
+    [Fact]
+    public void SampleDiagram_RendersWithoutExceptions_WithAndWithoutGrid()
+    {
+        using var renderer = new DiagramRenderer(new RenderSettings());
+        var diagram = SampleDiagram.Build();
+
+        using var a = renderer.RenderToBitmap(diagram, 1f, showGrid: false);
+        using var b = renderer.RenderToBitmap(diagram, 1.5f, showGrid: true);
+        Assert.True(HasInk(a, 0, 0, a.Width - 1, a.Height - 1));
+    }
+
+    [Fact]
+    public void Render_PartialArea_DrawsOnlyThatArea()
+    {
+        var e = NewEditor(4, 4);
+        e.SetBlock(1, 1, Lifeline.Standard());
+        e.SetBlock(3, 1, Lifeline.Standard());
+
+        using var renderer = new DiagramRenderer(new RenderSettings());
+        using var bmp = new Bitmap(560, 280);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.White);
+            renderer.Render(g, e.Diagram, new RectangleF(140, 70, 140, 70), showGrid: false);
+        }
+
+        Assert.True(HasInk(bmp, 208, 70, 212, 139));
+        Assert.False(HasInk(bmp, 488, 70, 492, 139));
+    }
+
+    [Fact(Skip = "Test with manual review")]
+    public void Preview_SampleDiagram_ToPng()
+    {
+        using var renderer = new DiagramRenderer(new RenderSettings());
+        using var bmp = renderer.RenderToBitmap(SampleDiagram.Build(), 1f, showGrid: true);
+
+        string path = Path.Combine(Path.GetTempPath(), "sequenceblocker-preview.png");
+        bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        output.WriteLine(path);
+    }
+}

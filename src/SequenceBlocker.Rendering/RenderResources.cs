@@ -1,0 +1,54 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+
+namespace SequenceBlocker.Rendering;
+
+public sealed class RenderResources : IDisposable
+{ 
+    public Pen Line { get; }
+    public Pen DashedLine { get; }
+    public Pen Grid { get; }
+    public SolidBrush Background { get; }
+    public SolidBrush Fill { get; }
+    public SolidBrush Text { get; }
+    public Font Font { get; }
+    public StringFormat CenteredText { get; }
+
+    public RenderResources(RenderSettings s)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+
+        Line = new Pen(s.LineColor, s.LineWidth);
+        DashedLine = new Pen(s.LineColor, s.LineWidth)
+        {
+            DashStyle = DashStyle.Custom,
+            DashPattern = s.DashPattern
+        };
+        Grid = new Pen(s.GridColor, s.GridLineWidth);
+
+        Background = new SolidBrush(s.BackgroundColor);
+        Fill = new SolidBrush(s.FillColor);
+        Text = new SolidBrush(s.TextColor);
+
+        Font = new Font(s.FontFamily, s.FontSize, FontStyle.Regular, GraphicsUnit.Pixel);
+        CenteredText = new StringFormat
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.LineLimit
+        };
+    }
+
+    public void Dispose()
+    {
+        Line.Dispose();
+        DashedLine.Dispose();
+        Grid.Dispose();
+        Background.Dispose();
+        Fill.Dispose();
+        Text.Dispose();
+        Font.Dispose();
+        CenteredText.Dispose();
+    }
+}
