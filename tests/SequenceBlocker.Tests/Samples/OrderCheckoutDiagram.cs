@@ -66,6 +66,9 @@ internal static class OrderCheckoutDiagram
             [5] = [M(MessageType.AddDepth, "применитьПромокод", "код")],
             [6] = [M(MessageType.RemoveDepth, "скидка")],
 
+            [8] = [M(MessageType.ToRight, "рассчитатьДоставку", "адрес")],
+            [9] = [M(MessageType.FromRight, "стоимость")],
+
             [12] = [M(MessageType.ToRight, "зарезервировать", "позиция"),
                     M(MessageType.FromRight, "результат")],
             [14] = [M(MessageType.ToLeft, "товара нет")],
@@ -134,7 +137,7 @@ internal static class OrderCheckoutDiagram
     {
         AddFrame(e, new OptFrame(C(e, 1, 5), C(e, 2, 7), "указан промокод"));
 
-        AddFrame(e, new RefFrame(C(e, 1, 8), C(e, 3, 9),
+        AddFrame(e, new RefFrame(C(e, 3, 8), C(e, 4, 9),
             "рассчитатьДоставку", "Магазин", ["адрес"], "стоимость"));
 
         AddFrame(e, new LoopFrame(C(e, 0, 11), C(e, 3, 16), "для каждой позиции корзины"));

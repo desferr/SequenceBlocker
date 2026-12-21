@@ -35,4 +35,28 @@ public class RenderSettings
 
     public string FontFamily { get; init; } = "Segoe UI";
     public float FontSize { get; init; } = 12;
+
+    public float ArrowHeadLength { get; init; } = 10;
+    public float ArrowHeadWidth { get; init; } = 8;
+
+    public float SelfCallLoopWidth { get; init; } = 22;
+
+    public float LabelGap { get; init; } = 3;
+    public float LabelPadding { get; init; } = 2;
+    public float LabelMinWidth { get; init; } = 24;
+    public float LabelMaxLines { get; init; } = 2;
+    public float LabelMaxHeight => LabelMaxLines * FontSize * 1.5f;
+    public float SelfCallLabelMaxWidth { get; init; } = 280;
+
+    public float FrameInset { get; init; } = 4;
+    public float FrameMaxInset { get; init; } = 40;
+    public float FrameVerticalInset { get; init; } = 2;
+    public float FrameLineWidth { get; init; } = 1.5f;
+    public float FrameTabHeight { get; init; } = 20;
+    public float FrameTabCut { get; init; } = 6;
+    public float FrameTabPaddingX { get; init; } = 6;
+    public float FrameTabMinWidth { get; init; } = 36;
+    public float FrameTabRightMargin { get; init; } = 8;
+    public float FrameTextPadding { get; init; } = 4;
+    public float FrameCharWidthRatio { get; init; } = 0.66f;
 }

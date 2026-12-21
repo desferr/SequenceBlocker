@@ -2,6 +2,7 @@ using SequenceBlocker.Core.Common;
 using SequenceBlocker.Core.Enums;
 using SequenceBlocker.Core.Model;
 using SequenceBlocker.Core.Model.Blocks;
+using SequenceBlocker.Core.Model.Frames;
 
 namespace SequenceBlocker.Core.Services;
 
@@ -23,15 +24,17 @@ public static class MessageChecker
         Guard.NotNull(canvas, nameof(canvas));
         var arrows = new List<ResolvedArrow>();
         var issues = new List<MessageIssue>();
+        var refs = canvas.Frames.OfType<RefFrame>().ToList();
 
-        for (int y = 0; y < canvas.SizeHeight; y++) ResolveRow(canvas, y, arrows, issues);
+        for (int y = 0; y < canvas.SizeHeight; y++) ResolveRow(canvas, y, refs, arrows, issues);
 
         return new MessageResolution(arrows, issues);
     }
-    private static void ResolveRow(Canvas canvas, int y, List<ResolvedArrow> arrows, List<MessageIssue> issues)
+    private static void ResolveRow(Canvas canvas, int y, IReadOnlyList<RefFrame> refs, List<ResolvedArrow> arrows, List<MessageIssue> issues)
     {
         var claimed = new HashSet<(int X, int Index)>();
         var claimedNewborns = new HashSet<int>();
+        var calledRefs = new HashSet<RefFrame>();
 
         for (int x = 0; x < canvas.SizeWidth; x++)
         {
@@ -39,7 +42,21 @@ public static class MessageChecker
             foreach (var m in activity.Messages)
             {
                 if (m.Type is MessageType.AddDepth or MessageType.RemoveDepth) arrows.Add(ResolveSelfCall(canvas, x, y, m, issues));
-                else if (Pairings.TryGetValue(m.Type, out var pairing)) arrows.Add(ResolveHorizontal(canvas, x, y, m, pairing, claimed, claimedNewborns, issues));
+                else if (Pairings.TryGetValue(m.Type, out var pairing)) arrows.Add(ResolveHorizontal(canvas, x, y, m, pairing, refs, calledRefs, claimed, claimedNewborns, issues));
+            }
+        }
+
+        foreach (var rf in refs.Where(f => f.ToCell.PosY == y).OrderBy(f => f.FromCell.PosX))
+        {
+            for (int tx = rf.FromCell.PosX - 1; tx >= 0; tx--)
+            {
+                if (canvas.GetCell(tx, y).Block is not Activity candidate) continue;
+                int index = FindFreeReceiver(candidate, MessageType.FromRight, tx, claimed);
+                if (index < 0) continue;
+
+                claimed.Add((tx, index));
+                arrows.Add(new ResolvedArrow(MessageType.FromRight, ArrowDirection.Left, new ArrowEnd(rf.FromCell.PosX, y, MessageSlot.BottomLeft, rf), new ArrowEnd(tx, y, MessageType.FromRight.GetSlot()), MessageType.FromRight.IsDashed(), BuildText(candidate.Messages[index])));
+                break;
             }
         }
 
@@ -62,13 +79,25 @@ public static class MessageChecker
             }
         }
     }
-    private static ResolvedArrow ResolveHorizontal(Canvas canvas, int x, int y, Message m, Pairing pairing, HashSet<(int X, int Index)> claimed, HashSet<int> claimedNewborns, List<MessageIssue> issues)
+    private static ResolvedArrow ResolveHorizontal(Canvas canvas, int x, int y, Message m, Pairing pairing, IReadOnlyList<RefFrame> refs, HashSet<RefFrame> calledRefs, HashSet<(int X, int Index)> claimed, HashSet<int> claimedNewborns, List<MessageIssue> issues)
     {
         int step = pairing.Direction == ArrowDirection.Right ? 1 : -1;
         ArrowEnd? target = null;
 
         for (int tx = x + step; tx >= 0 && tx < canvas.SizeWidth; tx += step)
         {
+            if (m.Type == MessageType.ToRight)
+            {
+                var rf = refs.FirstOrDefault(f => f.FromCell.PosX == tx && f.FromCell.PosY == y && !calledRefs.Contains(f));
+
+                if (rf is not null)
+                {
+                    calledRefs.Add(rf);
+                    target = new ArrowEnd(tx, y, MessageSlot.TopLeft, rf);
+                    break;
+                }
+            }
+
             var block = canvas.GetCell(tx, y).Block;
 
             if (pairing.Receiver is { } receiver)

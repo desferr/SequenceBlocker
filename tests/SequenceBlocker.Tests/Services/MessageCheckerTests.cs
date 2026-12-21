@@ -1,6 +1,7 @@
 using SequenceBlocker.Core.Enums;
 using SequenceBlocker.Core.Model;
 using SequenceBlocker.Core.Model.Blocks;
+using SequenceBlocker.Core.Model.Frames;
 using SequenceBlocker.Core.Services;
 using static SequenceBlocker.Tests.TestHelpers;
 
@@ -9,6 +10,14 @@ namespace SequenceBlocker.Tests.Services;
 public class MessageCheckerTests
 {
     private static MessageResolution Resolve(DiagramEditor e) => MessageChecker.Resolve(e.Canvas);
+
+    private static RefFrame AddRef(DiagramEditor e, int x1, int y1, int x2, int y2)
+    {
+        var f = new RefFrame(e.C(x1, y1), e.C(x2, y2), "calc");
+        var r = e.AddFrame(f);
+        Assert.True(r.IsSuccess, r.Error);
+        return f;
+    }
 
     [Fact]
     public void ToRight_FindsNearestFromLeft_SkippingEmptyLifelinesAndOtherActivities()
@@ -332,4 +341,129 @@ public class MessageCheckerTests
     [InlineData(MessageType.Create, false)]
     public void IsCall_MatchesSpecification(MessageType type, bool expected)
         => Assert.Equal(expected, type.IsCall());
+
+    [Fact]
+    public void ToRight_StopsAtLeftBorderOfRefFrame_InItsTopRow()
+    {
+        var e = NewEditor();
+        e.Put(0, 2, ActivityType.Start, new Message(MessageType.ToRight, "calc", ["x"]));
+        var rf = AddRef(e, 3, 2, 4, 3);
+
+        var r = Resolve(e);
+        var arrow = Assert.Single(r.Arrows);
+        Assert.Equal(new ArrowEnd(0, 2, MessageSlot.TopRight), arrow.Source);
+        Assert.Equal(new ArrowEnd(3, 2, MessageSlot.TopLeft, rf), arrow.Target);
+        Assert.False(arrow.IsOpenEnded);
+        Assert.Equal("calc(x)", arrow.Text);
+        Assert.Empty(r.Issues);
+    }
+
+    [Fact]
+    public void RefFrame_ReturnsToNearestFromRight_FromItsBottomRow()
+    {
+        var e = NewEditor();
+        e.Put(0, 3, ActivityType.Start, Msg(MessageType.FromRight, "res"));
+        var rf = AddRef(e, 3, 2, 4, 3);
+
+        var r = Resolve(e);
+        var arrow = Assert.Single(r.Arrows);
+        Assert.Equal(MessageType.FromRight, arrow.Type);
+        Assert.Equal(new ArrowEnd(3, 3, MessageSlot.BottomLeft, rf), arrow.Source);
+        Assert.Equal(new ArrowEnd(0, 3, MessageSlot.BottomRight), arrow.Target);
+        Assert.Equal(ArrowDirection.Left, arrow.Direction);
+        Assert.True(arrow.IsDashed);
+        Assert.Equal("res", arrow.Text);
+        Assert.Empty(r.Issues);
+    }
+
+    [Fact]
+    public void SingleRowRefFrame_TakesCallAndReturnInTheSameRow()
+    {
+        var e = NewEditor();
+        e.Put(0, 2, ActivityType.Start,
+            Msg(MessageType.ToRight, "calc"), Msg(MessageType.FromRight, "res"));
+        AddRef(e, 3, 2, 4, 2);
+
+        var r = Resolve(e);
+        Assert.Equal(2, r.Arrows.Count);
+        Assert.All(r.Arrows, a => Assert.False(a.IsOpenEnded));
+        Assert.Empty(r.Issues);
+    }
+
+    [Fact]
+    public void ToRight_InNonTopRowOfRef_PassesUnderTheFrame()
+    {
+        var e = NewEditor();
+        e.Put(0, 3, ActivityType.Start, Msg(MessageType.ToRight, "f"));
+        e.Put(5, 3, ActivityType.Start, Msg(MessageType.FromLeft, "f"));
+        AddRef(e, 3, 2, 4, 3);
+
+        var arrow = Assert.Single(Resolve(e).Arrows);
+        Assert.Null(arrow.Target!.Value.OnRef);
+        Assert.Equal(5, arrow.Target.Value.X);
+    }
+
+    [Fact]
+    public void RefFrame_AbsorbsCall_EvenIfAnActivityWithFromLeftIsHiddenUnderIt()
+    {
+        var e = NewEditor();
+        e.Put(0, 2, ActivityType.Start, Msg(MessageType.ToRight, "f"));
+        e.Put(3, 2, ActivityType.Start, Msg(MessageType.FromLeft, "f"));
+        var rf = AddRef(e, 3, 2, 4, 3);
+
+        var r = Resolve(e);
+        Assert.Equal(2, r.Arrows.Count);
+        Assert.Same(rf, r.Arrows.Single(a => a.Type == MessageType.ToRight).Target!.Value.OnRef);
+        Assert.True(r.Arrows.Single(a => a.Type == MessageType.FromLeft).IsOpenEnded);
+    }
+
+    [Fact]
+    public void RefFrame_AcceptsOnlyOneCall_SecondContinuesAndIsOpenEnded()
+    {
+        var e = NewEditor();
+        e.Put(0, 2, ActivityType.Start, Msg(MessageType.ToRight, "a"));
+        e.Put(1, 2, ActivityType.Start, Msg(MessageType.ToRight, "b"));
+        AddRef(e, 3, 2, 4, 3);
+
+        var r = Resolve(e);
+        Assert.Equal(0, Assert.Single(r.Arrows, a => !a.IsOpenEnded).Source!.Value.X);
+        Assert.Equal(1, Assert.Single(r.Arrows, a => a.IsOpenEnded).Source!.Value.X);
+        Assert.Single(r.Issues);
+    }
+
+    [Fact]
+    public void RefFrame_ReturnsOnlyOnce_ToTheNearestReceiver()
+    {
+        var e = NewEditor();
+        e.Put(0, 3, ActivityType.Start, Msg(MessageType.FromRight, "far"));
+        e.Put(1, 3, ActivityType.Start, Msg(MessageType.FromRight, "near"));
+        AddRef(e, 3, 2, 4, 3);
+
+        var r = Resolve(e);
+        Assert.Equal(1, Assert.Single(r.Arrows, a => !a.IsOpenEnded).Target!.Value.X);
+        Assert.Equal(0, Assert.Single(r.Arrows, a => a.IsOpenEnded).Target!.Value.X);
+    }
+
+    [Fact]
+    public void RefFrame_DoesNotStealFromRight_FromARegularToLeft()
+    {
+        var e = NewEditor();
+        e.Put(0, 3, ActivityType.Start, Msg(MessageType.FromRight, "r"));
+        e.Put(5, 3, ActivityType.Start, Msg(MessageType.ToLeft, "r"));
+        AddRef(e, 2, 2, 3, 3);
+
+        var arrow = Assert.Single(Resolve(e).Arrows);
+        Assert.Equal(MessageType.ToLeft, arrow.Type);
+        Assert.Equal(5, arrow.Source!.Value.X);
+    }
+
+    [Fact]
+    public void RefFrame_LeftOfTheSource_ReceivesNothing()
+    {
+        var e = NewEditor();
+        AddRef(e, 0, 2, 1, 3);
+        e.Put(3, 2, ActivityType.Start, Msg(MessageType.ToRight, "f"));
+
+        Assert.True(Assert.Single(Resolve(e).Arrows).IsOpenEnded);
+    }
 }

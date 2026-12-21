@@ -13,6 +13,13 @@ public sealed class RenderResources : IDisposable
     public SolidBrush Text { get; }
     public Font Font { get; }
     public StringFormat CenteredText { get; }
+    public SolidBrush LineBrush { get; }
+    public StringFormat LabelCentered { get; }
+    public StringFormat LabelLeft { get; }
+    public Pen FrameLine { get; }
+    public Pen FrameDashedLine { get; }
+    public StringFormat FrameTabText { get; }
+    public StringFormat NoWrapCentered { get; }
 
     public RenderResources(RenderSettings s)
     {
@@ -38,6 +45,42 @@ public sealed class RenderResources : IDisposable
             Trimming = StringTrimming.EllipsisCharacter,
             FormatFlags = StringFormatFlags.LineLimit
         };
+
+        LineBrush = new SolidBrush(s.LineColor);
+
+        LabelCentered = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisWord
+        };
+        LabelLeft = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Near,
+            Trimming = StringTrimming.EllipsisWord
+        };
+
+        FrameLine = new Pen(s.LineColor, s.FrameLineWidth) { LineJoin = LineJoin.Miter };
+        FrameDashedLine = new Pen(s.LineColor, s.FrameLineWidth)
+        {
+            DashStyle = DashStyle.Custom,
+            DashPattern = s.DashPattern
+        };
+
+        var noWrap = StringFormat.GenericTypographic.FormatFlags | StringFormatFlags.NoWrap;
+        FrameTabText = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Near,
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = noWrap
+        };
+        NoWrapCentered = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = noWrap
+        };
     }
 
     public void Dispose()
@@ -50,5 +93,12 @@ public sealed class RenderResources : IDisposable
         Text.Dispose();
         Font.Dispose();
         CenteredText.Dispose();
+        LineBrush.Dispose();
+        LabelCentered.Dispose();
+        LabelLeft.Dispose();
+        FrameLine.Dispose();
+        FrameDashedLine.Dispose();
+        FrameTabText.Dispose();
+        NoWrapCentered.Dispose();
     }
 }
