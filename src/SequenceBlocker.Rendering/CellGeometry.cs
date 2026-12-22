@@ -96,4 +96,10 @@ public sealed class CellGeometry
         };
     }
     public PointF EndCrossCenter(int x, int y) => new(AxisX(x), y * CellHeight + CellHeight / 2);
+
+    public PointF AxisSlotPoint(int x, int y, MessageSlot slot) => slot switch
+    {
+        MessageSlot.TopLeft or MessageSlot.TopRight => new PointF(AxisX(x), y * CellHeight + CellHeight * _s.SlotTopRatio),
+        _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "On the axis of the lifeline, the arrow can only end at the top point.")
+    };
 }

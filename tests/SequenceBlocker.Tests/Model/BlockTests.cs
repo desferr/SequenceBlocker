@@ -61,4 +61,27 @@ public class BlockTests
     [Fact]
     public void ObjectInfo_HasValueEquality()
         => Assert.Equal(new ObjectInfo("A", "b"), new ObjectInfo(" A ", "b"));
+
+    [Theory]
+    [InlineData(LifelineType.Standard)]
+    [InlineData(LifelineType.End)]
+    public void Lifeline_StandardAndEnd_AcceptReceivers(LifelineType type)
+    {
+        var l = new Lifeline(type, null, [new Message(MessageType.InlineFromLeft)]);
+        Assert.Single(l.Messages);
+    }
+
+    [Theory]
+    [InlineData(LifelineType.Start)]
+    [InlineData(LifelineType.Newborn)]
+    public void Lifeline_StartAndNewborn_RejectMessages(LifelineType type)
+        => Assert.Throws<ArgumentException>(() =>
+            new Lifeline(type, Info, [new Message(MessageType.InlineFromLeft)]));
+
+    [Fact]
+    public void Lifeline_RejectsSourcesAndOrdinaryMessages()
+    {
+        Assert.Throws<ArgumentException>(() => Lifeline.Standard(new Message(MessageType.InlineToRight, "m")));
+        Assert.Throws<ArgumentException>(() => Lifeline.End(new Message(MessageType.FromLeft, "m")));
+    }
 }

@@ -69,6 +69,8 @@ internal static class OrderCheckoutDiagram
             [8] = [M(MessageType.ToRight, "рассчитатьƒоставку", "адрес")],
             [9] = [M(MessageType.FromRight, "стоимость")],
 
+            [10] = [new Message(MessageType.InlineSelf, "сумма", ["корзина"], "итог")],
+
             [12] = [M(MessageType.ToRight, "зарезервировать", "позици€"),
                     M(MessageType.FromRight, "результат")],
             [14] = [M(MessageType.ToLeft, "товара нет")],
@@ -77,8 +79,9 @@ internal static class OrderCheckoutDiagram
 
             [18] = [M(MessageType.ToRight, "списать", "сумма")],
             [19] = [M(MessageType.AddDepthFromRight, "запроситьѕодтверждение", "сумма")],
-            [20] = [M(MessageType.RemoveDepthFromRight, "сумма верна")],
-            [21] = [M(MessageType.FromRight, "результат")],
+            [20] = [M(MessageType.RemoveDepthFromRight, "сумма верна"), new Message(MessageType.InlineFromRight)],
+            [21] = [M(MessageType.FromRight, "результат"), new Message(MessageType.InlineToRight, "проверить—татус", ["сумма"], "статус")],
+            [22] = [new Message(MessageType.InlineToRight, "обновитьќстатки", ["позиции"], "остаток")],
 
             [25] = [M(MessageType.ToRight, "пометитьќплаченным"),
                     M(MessageType.FromRight, "ок")],
@@ -93,7 +96,9 @@ internal static class OrderCheckoutDiagram
     private static void BuildOrder(DiagramEditor e)
     {
         Put(e, Order, 17, Lifeline.Newborn(new ObjectInfo("«аказ", "o")));
-        Lifelines(e, Order, 18, 24);
+        Lifelines(e, Order, 18, 22);
+        Put(e, Order, 23, Lifeline.Standard(new Message(MessageType.InlineFromRight)));
+        Lifelines(e, Order, 24, 24);
         Act(e, Order, 25, ActivityType.Single,
             M(MessageType.FromLeft, "пометитьќплаченным"),
             M(MessageType.ToLeft, "ок"));
@@ -111,6 +116,9 @@ internal static class OrderCheckoutDiagram
             M(MessageType.FromLeft, "сн€ть–езерв", "позиции"));
         Lifelines(e, Warehouse, 30, 31);
         Put(e, Warehouse, 32, Lifeline.End());
+        Lifelines(e, Warehouse, 13, 21);
+        Put(e, Warehouse, 22, Lifeline.Standard(new Message(MessageType.InlineFromLeft)));
+        Lifelines(e, Warehouse, 23, 28);
     }
 
     private static void BuildPayment(DiagramEditor e)
@@ -119,8 +127,8 @@ internal static class OrderCheckoutDiagram
         Act(e, Payment, 18, ActivityType.Start, M(MessageType.FromLeft, "списать", "сумма"));
         Act(e, Payment, 19, ActivityType.Standard,
             M(MessageType.AddDepthToLeft, "запроситьѕодтверждение", "сумма"));
-        Act(e, Payment, 20, ActivityType.Standard, M(MessageType.RemoveDepthToLeft, "сумма верна"));
-        Act(e, Payment, 21, ActivityType.End, M(MessageType.ToLeft, "результат"));
+        Act(e, Payment, 20, ActivityType.Standard, M(MessageType.RemoveDepthToLeft, "сумма верна"), new Message(MessageType.InlineToLeft, "уведомить", ["сумма"], "ответ"));
+        Act(e, Payment, 21, ActivityType.End, M(MessageType.ToLeft, "результат"), new Message(MessageType.InlineFromLeft));
         Put(e, Payment, 22, Lifeline.End());
     }
 
@@ -131,6 +139,9 @@ internal static class OrderCheckoutDiagram
             M(MessageType.FromLeft, "отправитьѕодтверждение", "заказ"));
         Lifelines(e, Mail, 27, 31);
         Put(e, Mail, 32, Lifeline.End());
+        Lifelines(e, Mail, 2, 22);
+        Act(e, Mail, 23, ActivityType.Single, new Message(MessageType.InlineToLeft, "уведомить", ["заказ"], "доставлено"));
+        Lifelines(e, Mail, 24, 25);
     }
 
     private static void BuildFrames(DiagramEditor e)

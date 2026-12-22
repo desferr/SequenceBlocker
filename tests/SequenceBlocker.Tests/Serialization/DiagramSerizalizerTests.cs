@@ -392,4 +392,55 @@ public class DiagramSerializerTests
         Assert.Contains("\"type\": \"single\"", json);
         Assert.Equal(ActivityType.Single, ((Activity)LoadOk(json).Canvas.GetCell(1, 1).Block!).Type);
     }
+
+    [Fact]
+    public void RoundTrip_InlineMessages_KeepResultVariableAndLifelineReceivers()
+    {
+        var e = new DiagramEditor(Diagram.CreateEmpty("T", 6, 6));
+        Assert.True(e.SetBlock(0, 1, new Activity(ActivityType.Single, 0,
+            [new Message(MessageType.InlineToRight, "calc", ["a"], "r")])).IsSuccess);
+        Assert.True(e.SetBlock(3, 1, Lifeline.Standard(new Message(MessageType.InlineFromLeft))).IsSuccess);
+
+        string json = ToJson(e.Diagram);
+        Assert.Contains("\"resultVariable\": \"r\"", json);
+        Assert.Contains("\"inlineFromLeft\"", json);
+
+        var loaded = LoadOk(json);
+        var activity = (Activity)loaded.Canvas.GetCell(0, 1).Block!;
+        Assert.Equal("r", activity.Messages[0].ResultVariable);
+        var lifeline = (Lifeline)loaded.Canvas.GetCell(3, 1).Block!;
+        Assert.Equal(MessageType.InlineFromLeft, Assert.Single(lifeline.Messages).Type);
+        Assert.Equal(json, ToJson(loaded));
+    }
+
+    [Fact]
+    public void Load_InlineSourceWithoutName_Fails()
+        => Assert.False(FromJson(Doc(Cells(Cell(1, 1, Act("single", """{ "type": "inlineToRight" }"""))))).IsSuccess);
+
+    [Fact]
+    public void Load_ResultVariableOnOrdinaryMessage_Fails()
+        => Assert.False(FromJson(Doc(Cells(Cell(1, 1,
+            Act("single", """{ "type": "toRight", "name": "m", "resultVariable": "r" }"""))))).IsSuccess);
+
+    [Fact]
+    public void Load_MessagesOnStartLifeline_Fails()
+        => Assert.False(FromJson(Doc(Cells(Cell(1, 1, """
+            { "kind": "lifeline", "type": "start", "objectInfo": { "class": "A", "name": "a" },
+              "messages": [ { "type": "inlineFromLeft" } ] }
+            """)))).IsSuccess);
+
+    [Fact]
+    public void Load_SourceMessageOnLifeline_Fails()
+        => Assert.False(FromJson(Doc(Cells(Cell(1, 1, """
+            { "kind": "lifeline", "type": "standard", "messages": [ { "type": "inlineToRight", "name": "m" } ] }
+            """)))).IsSuccess);
+
+    [Fact]
+    public void Load_ReceiverOnStandardLifeline_Works()
+    {
+        var loaded = LoadOk(Doc(Cells(Cell(1, 1, """
+            { "kind": "lifeline", "type": "standard", "messages": [ { "type": "inlineFromRight" } ] }
+            """))));
+        Assert.Single(((Lifeline)loaded.Canvas.GetCell(1, 1).Block!).Messages);
+    }
 }

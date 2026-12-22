@@ -12,5 +12,10 @@ public enum MessageType
     AddDepthToLeft,
     RemoveDepthFromRight,
     RemoveDepthToLeft,
-    Create
+    Create,
+    InlineToRight,
+    InlineFromLeft,
+    InlineToLeft,
+    InlineFromRight,
+    InlineSelf
 }

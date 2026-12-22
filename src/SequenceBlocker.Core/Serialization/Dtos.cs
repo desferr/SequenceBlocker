@@ -42,6 +42,7 @@ internal sealed class LifelineDto : BlockDto
 {
     public required LifelineType Type { get; init; }
     public ObjectInfoDto? ObjectInfo { get; init; }
+    public List<MessageDto>? Messages { get; init; }
 }
 
 internal sealed class ObjectInfoDto
@@ -61,6 +62,7 @@ internal sealed class MessageDto
     public required MessageType Type { get; init; }
     public string? Name { get; init; }
     public List<string>? Arguments { get; init; }
+    public string? ResultVariable { get; init; }
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]

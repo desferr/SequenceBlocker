@@ -16,6 +16,8 @@ public static class MessageChecker
         [MessageType.Create] = new(null, ArrowDirection.Right),
         [MessageType.ToLeft] = new(MessageType.FromRight, ArrowDirection.Left),
         [MessageType.AddDepthToLeft] = new(MessageType.AddDepthFromRight, ArrowDirection.Left),
+        [MessageType.InlineToRight] = new(MessageType.InlineFromLeft, ArrowDirection.Right),
+        [MessageType.InlineToLeft] = new(MessageType.InlineFromRight, ArrowDirection.Left)
     };
 
     private static readonly Dictionary<MessageType, ArrowDirection> ReceiverDirections = Pairings.Where(p => p.Value.Receiver is not null).ToDictionary(p => p.Value.Receiver!.Value, p => p.Value.Direction);
@@ -39,9 +41,11 @@ public static class MessageChecker
         for (int x = 0; x < canvas.SizeWidth; x++)
         {
             if (canvas.GetCell(x, y).Block is not Activity activity) continue;
+
             foreach (var m in activity.Messages)
             {
                 if (m.Type is MessageType.AddDepth or MessageType.RemoveDepth) arrows.Add(ResolveSelfCall(canvas, x, y, m, issues));
+                else if (m.Type == MessageType.InlineSelf) arrows.Add(ResolveInlineSelf(x, y, m));
                 else if (Pairings.TryGetValue(m.Type, out var pairing)) arrows.Add(ResolveHorizontal(canvas, x, y, m, pairing, refs, calledRefs, claimed, claimedNewborns, issues));
             }
         }
@@ -50,12 +54,12 @@ public static class MessageChecker
         {
             for (int tx = rf.FromCell.PosX - 1; tx >= 0; tx--)
             {
-                if (canvas.GetCell(tx, y).Block is not Activity candidate) continue;
-                int index = FindFreeReceiver(candidate, MessageType.FromRight, tx, claimed);
+                var candidateMessages = canvas.GetCell(tx, y).Block.MessagesOrEmpty();
+                int index = FindFreeReceiver(candidateMessages, MessageType.FromRight, tx, claimed);
                 if (index < 0) continue;
 
                 claimed.Add((tx, index));
-                arrows.Add(new ResolvedArrow(MessageType.FromRight, ArrowDirection.Left, new ArrowEnd(rf.FromCell.PosX, y, MessageSlot.BottomLeft, rf), new ArrowEnd(tx, y, MessageType.FromRight.GetSlot()), MessageType.FromRight.IsDashed(), BuildText(candidate.Messages[index])));
+                arrows.Add(new ResolvedArrow(MessageType.FromRight, ArrowDirection.Left, new ArrowEnd(rf.FromCell.PosX, y, MessageSlot.BottomLeft, rf), new ArrowEnd(tx, y, MessageType.FromRight.GetSlot()), MessageType.FromRight.IsDashed(), BuildText(candidateMessages[index])));
                 break;
             }
         }
@@ -63,17 +67,17 @@ public static class MessageChecker
         for (int x = 0; x < canvas.SizeWidth; x++)
         {
             var block = canvas.GetCell(x, y).Block;
-            if (block is Activity activity)
+            var messages = block.MessagesOrEmpty();
+
+            for (int i = 0; i < messages.Count; i++)
             {
-                for (int i = 0; i < activity.Messages.Count; i++)
-                {
-                    var m = activity.Messages[i];
-                    if (!ReceiverDirections.TryGetValue(m.Type, out var direction) || claimed.Contains((x, i))) continue;
-                    arrows.Add(new ResolvedArrow(m.Type, direction, null, new ArrowEnd(x, y, m.Type.GetSlot()), m.Type.IsDashed(), BuildText(m)));
-                    issues.Add(new MessageIssue(x, y, $"Message {m.Type} in cell ({x}, {y}) was not received from any source message in this row."));
-                }
+                var m = messages[i];
+                if (!ReceiverDirections.TryGetValue(m.Type, out var direction) || claimed.Contains((x, i))) continue;
+                arrows.Add(new ResolvedArrow(m.Type, direction, null, new ArrowEnd(x, y, m.Type.GetSlot()), m.Type.IsDashed(), BuildText(m)));
+                issues.Add(new MessageIssue(x, y, $"Message {m.Type} in cell ({x}, {y}) was not received from any source message in this row."));
             }
-            else if (block is Lifeline { Type: LifelineType.Newborn } && !claimedNewborns.Contains(x))
+
+            if (block is Lifeline { Type: LifelineType.Newborn } && !claimedNewborns.Contains(x))
             {
                 issues.Add(new MessageIssue(x, y, $"Newborn lifeline in cell ({x}, {y}): there is no \"Create\" message to the left in this lifeline."));
             }
@@ -102,8 +106,7 @@ public static class MessageChecker
 
             if (pairing.Receiver is { } receiver)
             {
-                if (block is not Activity candidate) continue;
-                int index = FindFreeReceiver(candidate, receiver, tx, claimed);
+                int index = FindFreeReceiver(block.MessagesOrEmpty(), receiver, tx, claimed);
                 if (index < 0) continue;
                 claimed.Add((tx, index));
                 target = new ArrowEnd(tx, y, receiver.GetSlot());
@@ -133,9 +136,9 @@ public static class MessageChecker
         else issues.Add(new MessageIssue(x, y, $"The message {m.Type} in cell ({x}, {y}) is directed downward, and the cell is the last one in the column."));
         return new ResolvedArrow(m.Type, ArrowDirection.Down, new ArrowEnd(x, y, m.Type.GetSlot()), target, m.Type.IsDashed(), BuildText(m));
     }
-    private static int FindFreeReceiver(Activity activity, MessageType receiver, int x, HashSet<(int X, int Index)> claimed)
+    private static int FindFreeReceiver(IReadOnlyList<Message> messages, MessageType receiver, int x, HashSet<(int X, int Index)> claimed)
     {
-        for (int j = 0; j < activity.Messages.Count; j++) if (activity.Messages[j].Type == receiver && !claimed.Contains((x, j))) return j;
+        for (int j = 0; j < messages.Count; j++) if (messages[j].Type == receiver && !claimed.Contains((x, j))) return j;
         return -1;
     }
 
@@ -146,6 +149,11 @@ public static class MessageChecker
         if (m.Type == MessageType.Create) return args.Length > 0 ? $"{Message.CreateName}({args})" : Message.CreateName;
 
         if (m.Name.Length == 0) return string.Empty;
+
+        if (m.Type.IsInlineSource()) return m.ResultVariable is { } variable ? $"{variable} = {m.Name}({args})" : $"{m.Name}({args})";
+
         return m.Type.IsCall() ? $"{m.Name}({args})" : m.Name;
     }
+
+    private static ResolvedArrow ResolveInlineSelf(int x, int y, Message m) => new(m.Type, ArrowDirection.SelfLoop, new ArrowEnd(x, y, MessageSlot.TopRight), new ArrowEnd(x, y, MessageSlot.BottomRight), m.Type.IsDashed(), BuildText(m));
 }

@@ -466,4 +466,106 @@ public class MessageCheckerTests
 
         Assert.True(Assert.Single(Resolve(e).Arrows).IsOpenEnded);
     }
+
+    [Fact]
+    public void InlineToRight_FindsReceiverOnALifeline_SkippingOthers()
+    {
+        var e = NewEditor();
+        e.Put(0, 1, ActivityType.Single, new Message(MessageType.InlineToRight, "calc", ["a", "b"], "r"));
+        e.SetBlock(1, 1, Lifeline.Standard());
+        e.Put(2, 1, ActivityType.Standard);
+        e.SetBlock(4, 1, Lifeline.Standard(Msg(MessageType.InlineFromLeft)));
+
+        var r = Resolve(e);
+        var arrow = Assert.Single(r.Arrows);
+        Assert.Equal(new ArrowEnd(0, 1, MessageSlot.TopRight), arrow.Source);
+        Assert.Equal(new ArrowEnd(4, 1, MessageSlot.TopLeft), arrow.Target);
+        Assert.Equal(ArrowDirection.Right, arrow.Direction);
+        Assert.False(arrow.IsDashed);
+        Assert.Equal("r = calc(a, b)", arrow.Text);
+        Assert.Empty(r.Issues);
+    }
+
+    [Fact]
+    public void InlineToLeft_FindsReceiverOnAnActivity()
+    {
+        var e = NewEditor();
+        e.Put(0, 2, ActivityType.Single, Msg(MessageType.InlineFromRight));
+        e.Put(3, 2, ActivityType.Single, new Message(MessageType.InlineToLeft, "m"));
+
+        var r = Resolve(e);
+        var arrow = Assert.Single(r.Arrows);
+        Assert.Equal(new ArrowEnd(3, 2, MessageSlot.TopLeft), arrow.Source);
+        Assert.Equal(new ArrowEnd(0, 2, MessageSlot.TopRight), arrow.Target);
+        Assert.Equal(ArrowDirection.Left, arrow.Direction);
+        Assert.Equal("m()", arrow.Text);
+        Assert.Empty(r.Issues);
+    }
+
+    [Fact]
+    public void InlineSelf_IsALoopInsideOneCell()
+    {
+        var e = NewEditor();
+        e.Put(1, 2, ActivityType.Single, new Message(MessageType.InlineSelf, "m", ["x"]));
+
+        var r = Resolve(e);
+        var arrow = Assert.Single(r.Arrows);
+        Assert.Equal(ArrowDirection.SelfLoop, arrow.Direction);
+        Assert.Equal(new ArrowEnd(1, 2, MessageSlot.TopRight), arrow.Source);
+        Assert.Equal(new ArrowEnd(1, 2, MessageSlot.BottomRight), arrow.Target);
+        Assert.False(arrow.IsOpenEnded);
+        Assert.False(arrow.IsDashed);
+        Assert.Equal("m(x)", arrow.Text);
+        Assert.Empty(r.Issues);
+    }
+
+    [Fact]
+    public void InlineSource_WithoutReceiver_IsOpenEnded()
+    {
+        var e = NewEditor();
+        e.Put(1, 1, ActivityType.Single, Msg(MessageType.InlineToRight));
+
+        var r = Resolve(e);
+        Assert.True(Assert.Single(r.Arrows).IsOpenEnded);
+        Assert.Single(r.Issues);
+    }
+
+    [Fact]
+    public void InlineReceiver_WithoutSource_IsOpenEnded_WithEmptyText()
+    {
+        var e = NewEditor();
+        e.SetBlock(2, 1, Lifeline.Standard(Msg(MessageType.InlineFromLeft)));
+
+        var r = Resolve(e);
+        var arrow = Assert.Single(r.Arrows);
+        Assert.Null(arrow.Source);
+        Assert.Equal(new ArrowEnd(2, 1, MessageSlot.TopLeft), arrow.Target);
+        Assert.Equal("", arrow.Text);
+        Assert.Single(r.Issues);
+    }
+
+    [Fact]
+    public void InlineReceiver_AcceptsOnlyOneSource()
+    {
+        var e = NewEditor();
+        e.Put(0, 1, ActivityType.Single, Msg(MessageType.InlineToRight, "a"));
+        e.Put(1, 1, ActivityType.Single, Msg(MessageType.InlineToRight, "b"));
+        e.SetBlock(3, 1, Lifeline.Standard(Msg(MessageType.InlineFromLeft)));
+
+        var r = Resolve(e);
+        Assert.Equal(0, Assert.Single(r.Arrows, a => !a.IsOpenEnded).Source!.Value.X);
+        Assert.Equal(1, Assert.Single(r.Arrows, a => a.IsOpenEnded).Source!.Value.X);
+    }
+
+    [Fact]
+    public void InlineFamily_DoesNotPairWithOrdinaryCalls()
+    {
+        var e = NewEditor();
+        e.Put(0, 1, ActivityType.Single, Msg(MessageType.InlineToRight));
+        e.Put(3, 1, ActivityType.Single, Msg(MessageType.FromLeft));
+
+        var r = Resolve(e);
+        Assert.Equal(2, r.Arrows.Count);
+        Assert.All(r.Arrows, a => Assert.True(a.IsOpenEnded));
+    }
 }

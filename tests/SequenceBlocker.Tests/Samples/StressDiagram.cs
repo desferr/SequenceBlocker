@@ -15,7 +15,7 @@ internal static class StressDiagram
     public const int ExpectedFrameCount = 17;
     public const int ExpectedDeepestFrameLevel = 8;
     public const int ExpectedMaxActivityDepth = 8;
-    public const int ExpectedOpenEndedArrows = 3;
+    public const int ExpectedOpenEndedArrows = 4;
     public const int ExpectedDepthIssues = 1;
 
     private const int Client = 0, Service = 1, Cache = 2, Db = 3, Queue = 4, Job = 5, External = 6;
@@ -64,8 +64,11 @@ internal static class StressDiagram
         {
             [4] = [M(MessageType.ToRight, "запрос", "идентификатор", "токен", "параметры", "фильтры")],
             [26] = [M(MessageType.ToRight, "сквозной"), M(MessageType.FromRight, "итог")],
+            [40] = [new Message(MessageType.InlineToRight, "ping", null, "флаг")],
             [55] = [M(MessageType.ToRight, "в никуда")],
-            [61] = [M(MessageType.ToRight, "")]
+            [61] = [M(MessageType.ToRight, "")],
+            [62] = [new Message(MessageType.InlineToRight, "выполнить—ложнуюќперацию—Ќесколькимиѕараметрами", ["первый", "второй", "третий"], "ответ")],
+            [64] = [new Message(MessageType.InlineFromRight)]
         };
         ActivityColumn(e, Client, 2, Last - 1, messages);
         Put(e, Client, Last, Lifeline.End());
@@ -93,7 +96,15 @@ internal static class StressDiagram
 
             [32] = [new Message(MessageType.Create)],
 
-            [61] = [M(MessageType.FromLeft, "")]
+            [34] = [new Message(MessageType.InlineSelf, "проверить÷елостность", ["идентификатор", "режим"], "результатѕроверки")],
+
+            [54] = [new Message(MessageType.InlineToRight, "записать", ["событие"], "лог")],
+
+            [60] = [M(MessageType.AddDepth, "вложенный")],
+            [61] = [M(MessageType.FromLeft, "")],
+            [62] = [new Message(MessageType.InlineSelf, "посчитать"), new Message(MessageType.InlineFromLeft)],
+            [63] = [M(MessageType.RemoveDepth, "результат")],
+            [64] = [new Message(MessageType.InlineToLeft, "подтвердить", null, "ок")]
         };
 
         string[] calls = ["уровень1", "уровень2", VeryLongMethod, "уровень4", "", "уровень6", "уровень7", "уровень8"];
@@ -118,7 +129,9 @@ internal static class StressDiagram
         Put(e, Cache, 32, Lifeline.End());
 
         Put(e, Cache, 45, Lifeline.Newborn(new ObjectInfo(" эш", "c2")));
-        Lifelines(e, Cache, 46, Last - 1);
+        Lifelines(e, Cache, 46, 49);
+        Put(e, Cache, 50, Lifeline.Standard(new Message(MessageType.InlineFromRight)));
+        Lifelines(e, Cache, 51, Last - 1);
         Put(e, Cache, Last, Lifeline.End());
     }
 
@@ -130,7 +143,10 @@ internal static class StressDiagram
         Lifelines(e, Db, 16, 25);
         Act(e, Db, 26, ActivityType.Single,
             M(MessageType.FromLeft, "сквозной"), M(MessageType.ToLeft, "итог"));
-        Lifelines(e, Db, 27, 62);
+
+        Lifelines(e, Db, 27, 39);
+        Put(e, Db, 40, Lifeline.Standard(new Message(MessageType.InlineFromLeft)));
+        Lifelines(e, Db, 41, 62);
 
         Act(e, Db, 63, ActivityType.Single, M(MessageType.AddDepth, "в пустоту"));
         Lifelines(e, Db, 64, Last - 1);
@@ -156,7 +172,9 @@ internal static class StressDiagram
 
     private static void BuildExternal(DiagramEditor e)
     {
-        Lifelines(e, External, 2, 56);
+        Lifelines(e, External, 2, 49);
+        Act(e, External, 50, ActivityType.Single, new Message(MessageType.InlineToLeft, "записать¬ эш", ["ключ"], "кэшќбновлЄн"));
+        Lifelines(e, External, 51, 56);
         Act(e, External, 57, ActivityType.Single, M(MessageType.FromLeft, "из ниоткуда"));
         Lifelines(e, External, 58, Last - 1);
         Put(e, External, Last, Lifeline.End());

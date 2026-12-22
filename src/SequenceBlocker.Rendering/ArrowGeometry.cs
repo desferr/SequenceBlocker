@@ -38,6 +38,7 @@ public sealed class ArrowGeometry
         {
             ArrowDirection.Right or ArrowDirection.Left => BuildHorizontal(arrow, canvas, frameLayouts),
             ArrowDirection.Down => BuildSelfCall(arrow, canvas),
+            ArrowDirection.SelfLoop => BuildInlineSelf(arrow, canvas),
             _ => throw new ArgumentOutOfRangeException(nameof(arrow), arrow.Direction, "Unknown direction of the arrow.")
         };
     }
@@ -120,16 +121,20 @@ public sealed class ArrowGeometry
             return new PointF(layout.Rect.Left, y);
         }
 
-        int depth = canvas.TryGetCell(end.X, end.Y)?.Block is Activity activity ? activity.Depth : 0;
+        var block = canvas.TryGetCell(end.X, end.Y)?.Block;
+
+        if (block is Lifeline && end.Slot is MessageSlot.TopLeft or MessageSlot.TopRight) return _geo.AxisSlotPoint(end.X, end.Y, end.Slot);
+
+        int depth = block is Activity activity ? activity.Depth : 0;
         return _geo.SlotPoint(end.X, end.Y, end.Slot, depth);
     }
-    private float SelfCallLabelWidth(ArrowEnd source, float anchorX, Canvas canvas)
+    private float SelfCallLabelWidth(ArrowEnd source, float anchorX, Canvas canvas, bool includeRowBelow = true)
     {
         float limit = canvas.SizeWidth * _geo.CellWidth;
 
         for (int x = source.X + 1; x < canvas.SizeWidth; x++)
         {
-            bool blocked = canvas.GetCell(x, source.Y).Block is not null || canvas.TryGetCell(x, source.Y + 1)?.Block is not null;
+            bool blocked = canvas.GetCell(x, source.Y).Block is not null || (includeRowBelow && canvas.TryGetCell(x, source.Y + 1)?.Block is not null);
 
             if (blocked)
             {
@@ -154,5 +159,21 @@ public sealed class ArrowGeometry
         }
 
         return RectangleF.Inflate(rect, _s.ArrowHeadLength, _s.ArrowHeadWidth);
+    }
+
+    private ArrowShape BuildInlineSelf(ResolvedArrow a, Canvas canvas)
+    {
+        if (a.Source is not { } source || a.Target is not { } target) throw new ArgumentException("An inline self-call always has two ends.", nameof(a));
+
+        var start = EndPoint(source, canvas);
+        var end = EndPoint(target, canvas);
+
+        float loopX = Math.Max(start.X, end.X) + _s.SelfCallLoopWidth;
+        PointF[] points = [start, new PointF(loopX, start.Y), new PointF(loopX, end.Y), end];
+
+        var anchor = new PointF(loopX + _s.LabelGap, (start.Y + end.Y) / 2);
+        float maxWidth = SelfCallLabelWidth(source, anchor.X, canvas, includeRowBelow: false);
+
+        return new ArrowShape(points, end, new PointF(-1, 0), a.Text, LabelPlacement.RightOfAnchor, anchor, maxWidth, MakeBounds(points, a.Text, LabelPlacement.RightOfAnchor, anchor, maxWidth));
     }
 }

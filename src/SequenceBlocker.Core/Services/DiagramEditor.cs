@@ -52,7 +52,7 @@ public sealed class DiagramEditor
 
         foreach (var cell in Canvas.Cells) if (ReferenceEquals(cell.Block, block) && (cell.PosX != x || cell.PosY != y)) return "This block is already placed in another cell.";
 
-        return block is Activity activity ? CheckMessageSlots(x, y, activity.Messages) : null;
+        return CheckMessageSlots(x, y, block.MessagesOrEmpty());
     }
 
     public OperationResult CanAddMessage(int x, int y, Message message, int? index = null) => ToResult(CheckAddMessage(x, y, message, index, out _));
@@ -122,8 +122,10 @@ public sealed class DiagramEditor
         var used = new HashSet<MessageSlot>();
         foreach (var m in messages)
         {
-            var slot = m.Type.GetSlot();
-            if (!used.Add(slot)) return $"In cell ({x}, {y}), the anchor point \"{SlotName(slot)}\" is already occupied by another message.";
+            foreach (var slot in m.Type.GetSlots())
+            {
+                if (!used.Add(slot)) return $"In cell ({x}, {y}), the anchor point \"{SlotName(slot)}\" is already occupied by another message.";
+            }
         }
 
         if (Canvas.TryGetCell(x, y - 1)?.Block is Activity above)
@@ -135,7 +137,7 @@ public sealed class DiagramEditor
         {
             if (m.Type.GetSlotInCellBelow() is not { } target) continue;
             if (y + 1 >= Canvas.SizeHeight) return $"The message {m.Type} is sent to the cell below, and the cell ({x}, {y}) is the last one in the column.";
-            if (Canvas.GetCell(x, y + 1).Block is Activity below && below.Messages.Any(bm => bm.Type.GetSlot() == target)) return $"The message {m.Type} is supposed to arrive at point \"{SlotName(target)}\" of cell ({x}, {y + 1}), but it is occupied.";
+            if (Canvas.GetCell(x, y + 1).Block.MessagesOrEmpty().Any(bm => bm.Type.GetSlots().Contains(target))) return $"The message {m.Type} is supposed to arrive at point \"{SlotName(target)}\" of cell ({x}, {y + 1}), but it is occupied.";
         }
         return null;
     }
@@ -252,8 +254,10 @@ public sealed class DiagramEditor
     {
         foreach (var cell in Canvas.Cells)
         {
-            if (cell.Block is not Activity activity) continue;
-            var error = CheckMessageSlots(cell.PosX, cell.PosY, activity.Messages);
+            var messages = cell.Block.MessagesOrEmpty();
+            if (messages.Count == 0) continue;
+
+            var error = CheckMessageSlots(cell.PosX, cell.PosY, messages);
             if (error is not null) return error;
         }
 

@@ -34,7 +34,8 @@ internal static class DiagramMapper
         Lifeline l => new LifelineDto
         {
             Type = l.Type,
-            ObjectInfo = l.ObjectInfo is { } info ? new ObjectInfoDto { Class = info.Class, Name = info.Name } : null
+            ObjectInfo = l.ObjectInfo is { } info ? new ObjectInfoDto { Class = info.Class, Name = info.Name } : null,
+            Messages = l.Messages.Count == 0 ? null : l.Messages.Select(MessageToDto).ToList()
         },
         Activity a => new ActivityDto
         {
@@ -47,7 +48,8 @@ internal static class DiagramMapper
     {
         Type = m.Type,
         Name = m.Name.Length == 0 ? null : m.Name,
-        Arguments = m.Arguments.Count == 0 ? null : m.Arguments.ToList()
+        Arguments = m.Arguments.Count == 0 ? null : m.Arguments.ToList(),
+        ResultVariable = m.ResultVariable
     };
     private static FrameDto FrameToDto(Frame frame)
     {
@@ -139,9 +141,9 @@ internal static class DiagramMapper
         ActivityDto a => ActivityFromDto(a),
         _ => throw new ArgumentException("Unknown block type.")
     };
-    private static Lifeline LifelineFromDto(LifelineDto dto) => new(dto.Type, dto.ObjectInfo is null ? null : new ObjectInfo(dto.ObjectInfo.Class, dto.ObjectInfo.Name));
+    private static Lifeline LifelineFromDto(LifelineDto dto) => new(dto.Type, dto.ObjectInfo is null ? null : new ObjectInfo(dto.ObjectInfo.Class, dto.ObjectInfo.Name), dto.Messages?.Select(MessageFromDto).ToList());
     private static Activity ActivityFromDto(ActivityDto dto) => new(dto.Type, 0, dto.Messages?.Select(MessageFromDto).ToList());
-    private static Message MessageFromDto(MessageDto dto) => new(dto.Type, dto.Name, dto.Arguments);
+    private static Message MessageFromDto(MessageDto dto) => new(dto.Type, dto.Name, dto.Arguments, dto.ResultVariable);
     private static Frame FrameFromDto(Canvas canvas, FrameDto dto)
     {
         var from = CellAt(canvas, dto.From, "Top-left corner");

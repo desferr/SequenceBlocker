@@ -323,4 +323,84 @@ public class ArrowGeometryTests
         Near(rect.Left, ret.Points[0].X);
         Assert.InRange(ret.Points[0].Y, rect.Top, rect.Bottom);
     }
+
+    [Fact]
+    public void InlineCall_ToALifeline_EndsOnItsAxis()
+    {
+        var e = NewEditor();
+        e.Put(0, 1, ActivityType.Single, Msg(MessageType.InlineToRight, "m"));
+        e.SetBlock(3, 1, Lifeline.Standard(Msg(MessageType.InlineFromLeft)));
+
+        var s = ShapeOf(e, MessageType.InlineToRight);
+
+        AssertPoint(77, 78.4, s.Points[0]);
+        AssertPoint(490, 78.4, s.Points[1]);
+        Assert.Equal(new PointF(1, 0), s.TipDirection);
+    }
+
+    [Fact]
+    public void InlineCall_ToANestedActivity_EndsOnItsRightEdge()
+    {
+        var e = NewEditor();
+        e.Put(0, 1, ActivityType.Start, Msg(MessageType.AddDepth));
+        e.Put(0, 2, ActivityType.Standard);
+        e.Put(0, 3, ActivityType.Standard, Msg(MessageType.InlineFromRight));
+        e.Put(3, 3, ActivityType.Single, Msg(MessageType.InlineToLeft, "m"));
+        Assert.Equal(1, e.ActivityAt(0, 3).Depth);
+
+        var s = ShapeOf(e, MessageType.InlineToLeft);
+
+        AssertPoint(483, 218.4, s.Points[0]);
+        AssertPoint(84, 218.4, s.Points[1]);
+        Assert.Equal(new PointF(-1, 0), s.TipDirection);
+    }
+
+    [Fact]
+    public void InlineSelf_IsABracketFromTopRightToBottomRightOfTheSameCell()
+    {
+        var e = NewEditor();
+        e.Put(1, 1, ActivityType.Single, Msg(MessageType.InlineSelf, "m"));
+
+        var s = ShapeOf(e, MessageType.InlineSelf);
+
+        Assert.Equal(4, s.Points.Length);
+        AssertPoint(217, 78.4, s.Points[0]);
+        AssertPoint(239, 78.4, s.Points[1]);
+        AssertPoint(239, 131.6, s.Points[2]);
+        AssertPoint(217, 131.6, s.Points[3]);
+        AssertPoint(217, 131.6, s.Tip);
+        Assert.Equal(new PointF(-1, 0), s.TipDirection);
+        Assert.Equal(LabelPlacement.RightOfAnchor, s.LabelPlacement);
+        AssertPoint(242, 105, s.LabelAnchor);
+    }
+
+    [Fact]
+    public void InlineSelf_OnNestedActivity_StartsFromTheNestedEdge()
+    {
+        var e = NewEditor();
+        e.Put(1, 1, ActivityType.Start, Msg(MessageType.AddDepth));
+        e.Put(1, 2, ActivityType.Standard);
+        e.Put(1, 3, ActivityType.Standard, Msg(MessageType.InlineSelf, "m"));
+
+        var s = ShapeOf(e, MessageType.InlineSelf);
+
+        AssertPoint(224, 218.4, s.Points[0]);
+        AssertPoint(246, 218.4, s.Points[1]);
+        AssertPoint(224, 271.6, s.Points[3]);
+    }
+
+    [Fact]
+    public void InlineSelf_LabelWidth_LooksOnlyAtItsOwnRow()
+    {
+        var below = NewEditor(3, 6);
+        below.Put(1, 1, ActivityType.Single, Msg(MessageType.InlineSelf, "m"));
+        below.SetBlock(2, 2, Lifeline.Standard());
+
+        var sameRow = NewEditor(3, 6);
+        sameRow.Put(1, 1, ActivityType.Single, Msg(MessageType.InlineSelf, "m"));
+        sameRow.SetBlock(2, 1, Lifeline.Standard());
+
+        Near(420 - 242 - Settings.LabelPadding - 2, ShapeOf(below, MessageType.InlineSelf).LabelMaxWidth);
+        Near(280 - 242 - Settings.LabelPadding - 2, ShapeOf(sameRow, MessageType.InlineSelf).LabelMaxWidth);
+    }
 }

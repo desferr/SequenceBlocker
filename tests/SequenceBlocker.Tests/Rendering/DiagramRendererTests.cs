@@ -438,6 +438,30 @@ public class DiagramRendererTests(ITestOutputHelper output)
         Assert.False(HasInk(bmp, 700, 147, 720, 150));
     }
 
+    [Fact]
+    public void InlineSelf_DrawsBracketInsideOneCell()
+    {
+        var e = NewEditor(4, 4);
+        e.Put(1, 1, ActivityType.Single, new Message(MessageType.InlineSelf, "m"));
+        using var bmp = Render(e);
+
+        Assert.True(HasInk(bmp, 238, 90, 240, 120));
+        Assert.True(HasInk(bmp, 225, 77, 235, 80));
+        Assert.True(HasInk(bmp, 225, 130, 235, 133));
+    }
+
+    [Fact]
+    public void InlineCall_ToLifeline_EndsOnTheAxis()
+    {
+        var e = NewEditor(5, 4);
+        e.Put(0, 1, ActivityType.Single, Msg(MessageType.InlineToRight, "m"));
+        e.SetBlock(3, 1, Lifeline.Standard(Msg(MessageType.InlineFromLeft)));
+        using var bmp = Render(e);
+
+        Assert.True(HasInk(bmp, 300, 77, 300, 80));
+        Assert.False(HasInk(bmp, 495, 77, 520, 80));
+    }
+
     [Fact(Skip = "Test with manual review")]
     public void Preview_SampleDiagram_ToPng()
     {

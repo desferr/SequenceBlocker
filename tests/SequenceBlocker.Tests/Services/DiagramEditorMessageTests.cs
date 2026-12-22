@@ -126,4 +126,62 @@ public class DiagramEditorMessageTests
         e.Put(1, 1, ActivityType.Start);
         Assert.False(e.RemoveMessage(1, 1, 0).IsSuccess);
     }
+
+    [Theory]
+    [InlineData(MessageType.ToRight)]
+    [InlineData(MessageType.FromRight)]
+    [InlineData(MessageType.Create)]
+    [InlineData(MessageType.AddDepth)]
+    [InlineData(MessageType.InlineToRight)]
+    public void InlineSelf_BlocksItsThreeRightSlots(MessageType other)
+    {
+        var e = NewEditor();
+        e.Put(1, 1, ActivityType.Single, Msg(MessageType.InlineSelf));
+        Assert.False(e.AddMessage(1, 1, Msg(other)).IsSuccess);
+    }
+
+    [Fact]
+    public void InlineSelf_LeavesLeftSlotsFree()
+    {
+        var e = NewEditor();
+        e.Put(1, 1, ActivityType.Single, Msg(MessageType.InlineSelf));
+        Assert.True(e.AddMessage(1, 1, Msg(MessageType.FromLeft)).IsSuccess);
+        Assert.True(e.AddMessage(1, 1, Msg(MessageType.ToLeft)).IsSuccess);
+    }
+
+    [Fact]
+    public void InlineSelf_BlocksAddDepthComingFromAbove()
+    {
+        var e = NewEditor();
+        e.Put(1, 1, ActivityType.Start);
+        e.Put(1, 2, ActivityType.Standard, Msg(MessageType.InlineSelf));
+        Assert.False(e.AddMessage(1, 1, Msg(MessageType.AddDepth)).IsSuccess);
+    }
+
+    [Fact]
+    public void InlineMessages_DoNotChangeDepth()
+    {
+        var e = NewEditor();
+        e.Put(1, 1, ActivityType.Start, Msg(MessageType.InlineSelf));
+        e.Put(1, 2, ActivityType.End);
+        Assert.Equal(0, e.ActivityAt(1, 2).Depth);
+    }
+
+    [Fact]
+    public void Lifeline_TwoReceiversInTheSameSlot_Fails()
+        => Assert.False(NewEditor().SetBlock(1, 1,
+            Lifeline.Standard(Msg(MessageType.InlineFromLeft), Msg(MessageType.InlineFromLeft))).IsSuccess);
+
+    [Fact]
+    public void Lifeline_ReceiverBelowAddDepth_Fails_AndSoIsAddDepthAboveReceiver()
+    {
+        var e = NewEditor();
+        e.Put(1, 1, ActivityType.Start, Msg(MessageType.AddDepth));
+        Assert.False(e.SetBlock(1, 2, Lifeline.Standard(Msg(MessageType.InlineFromRight))).IsSuccess);
+
+        var f = NewEditor();
+        f.SetBlock(1, 2, Lifeline.Standard(Msg(MessageType.InlineFromRight)));
+        f.Put(1, 1, ActivityType.Start);
+        Assert.False(f.AddMessage(1, 1, Msg(MessageType.AddDepth)).IsSuccess);
+    }
 }

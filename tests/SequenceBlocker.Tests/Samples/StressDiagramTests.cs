@@ -1,4 +1,5 @@
 using System.Text;
+using SequenceBlocker.Core.Enums;
 using SequenceBlocker.Core.Model.Blocks;
 using SequenceBlocker.Core.Serialization;
 using SequenceBlocker.Core.Services;
@@ -114,4 +115,25 @@ public class StressDiagramTests
         Assert.Equal(1120, bmp.Width);
         Assert.Equal(4620, bmp.Height);
     }
+
+    [Fact]
+    public void CoversAllInlineMessageTypes()
+    {
+        var types = StressDiagram.Build().Canvas.Cells
+            .SelectMany(c => c.Block.MessagesOrEmpty())
+            .Select(m => m.Type)
+            .ToHashSet();
+
+        foreach (var t in new[]
+        {
+            MessageType.InlineToRight, MessageType.InlineToLeft, MessageType.InlineSelf,
+            MessageType.InlineFromLeft, MessageType.InlineFromRight
+        })
+            Assert.Contains(t, types);
+    }
+
+    [Fact]
+    public void HasInlineSelfOnNestedActivity()
+        => Assert.Contains(StressDiagram.Build().Canvas.Cells,
+            c => c.Block is Activity { Depth: > 0 } a && a.HasMessage(MessageType.InlineSelf));
 }
