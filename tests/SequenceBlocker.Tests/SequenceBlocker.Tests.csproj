@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <ProjectReference Include="..\..\src\SequenceBlocker.App\SequenceBlocker.App.csproj" />
   </ItemGroup>
 </Project>

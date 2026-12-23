@@ -6,7 +6,7 @@ namespace SequenceBlocker.Core.Model;
 public sealed class Canvas
 {
     public const int MinSize = 1;
-    public const int MaxSize = int.MaxValue;
+    public const int MaxSize = 500;
 
     private Cell[] _cells;
     private readonly List<Frame> _frames = new();
