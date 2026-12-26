@@ -270,4 +270,20 @@ public sealed class DiagramEditor
 
         return null;
     }
+
+    public OperationResult SetInfo(string name, string description)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return OperationResult.Fail("The diagram name cannot be empty.");
+
+        name = name.Trim();
+        description = (description ?? string.Empty).ReplaceLineEndings("\n");
+        if (name == Diagram.Name && description == Diagram.Description.ReplaceLineEndings("\n")) return OperationResult.Ok();
+
+        if (Canvas.MainFrame is { } main && main.Name == Diagram.Name) main.Name = name;
+
+        Diagram.Name = name;
+        Diagram.Description = description;
+        OnChanged();
+        return OperationResult.Ok();
+    }
 }

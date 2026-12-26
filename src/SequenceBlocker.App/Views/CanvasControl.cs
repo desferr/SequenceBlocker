@@ -4,6 +4,13 @@ using System.ComponentModel;
 
 namespace SequenceBlocker.App.Views;
 
+public sealed class CellMouseEventArgs(Point cell, MouseButtons button, Point location) : EventArgs
+{
+    public Point Cell { get; } = cell;
+    public MouseButtons Button { get; } = button;
+    public Point Location { get; } = location;
+}
+
 public sealed class CanvasControl : Control
 {
     private const float WheelScrollPixels = 60f;
@@ -23,9 +30,12 @@ public sealed class CanvasControl : Control
     private bool _panning;
     private Point _panLast;
     private Point? _hoveredCell;
+    private Point? _selectedCell;
 
     public event EventHandler? ViewChanged;
     public event EventHandler? HoveredCellChanged;
+    public event EventHandler<CellMouseEventArgs>? CellMouseDown;
+    public event EventHandler<CellMouseEventArgs>? CellDoubleClicked;
 
     public CanvasControl()
     {
@@ -50,8 +60,7 @@ public sealed class CanvasControl : Control
         LayoutBars();
     }
 
-    [Browsable(false)]
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Diagram? Diagram
     {
         get => _diagram;
@@ -59,6 +68,7 @@ public sealed class CanvasControl : Control
         {
             _diagram = value;
             _hoveredCell = null;
+            _selectedCell = null;
             UpdateContent();
             _view.Reset();
             AfterViewChanged(updateBars: true);
@@ -66,8 +76,7 @@ public sealed class CanvasControl : Control
         }
     }
 
-    [Browsable(false)]
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public RenderSettings RenderSettings
     {
         get => _renderSettings;
@@ -81,8 +90,7 @@ public sealed class CanvasControl : Control
         }
     }
 
-    [Browsable(false)]
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool ShowGrid
     {
         get => _showGrid;
@@ -92,14 +100,25 @@ public sealed class CanvasControl : Control
             Invalidate();
         }
     }
-    [Browsable(false)]
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool ShowFrames
     {
         get => _showFrames;
         set
         {
             _showFrames = value;
+            Invalidate();
+        }
+    }
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Point? SelectedCell
+    {
+        get => _selectedCell;
+        set
+        {
+            if (value == _selectedCell) return;
+            _selectedCell = value;
             Invalidate();
         }
     }
@@ -131,6 +150,12 @@ public sealed class CanvasControl : Control
         AfterViewChanged(updateBars: true);
     }
 
+    public void EnsureCellVisible(Point cell)
+    {
+        _view.EnsureVisible(_renderer.Geometry.CellRect(cell.X, cell.Y));
+        AfterViewChanged(updateBars: true);
+    }
+
     protected override void OnPaintBackground(PaintEventArgs e) { }
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -145,6 +170,7 @@ public sealed class CanvasControl : Control
         g.ScaleTransform(_view.Zoom, _view.Zoom);
         g.TranslateTransform(-_view.OffsetX, -_view.OffsetY);
         _renderer.Render(g, _diagram, _view.VisibleArea, _showGrid, _showFrames);
+        if (_selectedCell is { } selected && _diagram.Canvas.InBounds(selected.X, selected.Y)) SelectionOverlay.Draw(g, _renderer.Geometry, _renderSettings, selected.X, selected.Y);
         g.Restore(state);
     }
 
@@ -164,20 +190,30 @@ public sealed class CanvasControl : Control
     protected override void OnMouseEnter(EventArgs e)
     {
         base.OnMouseEnter(e);
-        if (!Focused) Focus();
+        if (!Focused && FindForm() is not MainForm { IsEditingText: true }) Focus();
     }
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
         Focus();
+        if (_diagram is null) return;
 
-        if (e.Button == MouseButtons.Middle && _diagram is not null)
+        if (e.Button == MouseButtons.Middle)
         {
             _panning = true;
             _panLast = e.Location;
             Capture = true;
             Cursor = Cursors.SizeAll;
         }
+        else if (e.Button is MouseButtons.Left or MouseButtons.Right && CellAt(e.Location) is { } cell)
+        {
+            CellMouseDown?.Invoke(this, new CellMouseEventArgs(cell, e.Button, e.Location));
+        }
+    }
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        if (e.Button == MouseButtons.Left && CellAt(e.Location) is { } cell) CellDoubleClicked?.Invoke(this, new CellMouseEventArgs(cell, e.Button, e.Location));
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -216,16 +252,7 @@ public sealed class CanvasControl : Control
         Capture = false;
         Cursor = Cursors.Default;
     }
-    private void UpdateHover(Point screen)
-    {
-        Point? cell = null;
-        if (_diagram is not null && ViewportRect.Contains(screen))
-        {
-            var (x, y) = _renderer.Geometry.CellAt(_view.ScreenToLogical(screen));
-            if (_diagram.Canvas.InBounds(x, y)) cell = new Point(x, y);
-        }
-        SetHovered(cell);
-    }
+    private void UpdateHover(Point screen) => SetHovered(CellAt(screen));
     private void SetHovered(Point? cell)
     {
         if (cell == _hoveredCell) return;
@@ -250,6 +277,8 @@ public sealed class CanvasControl : Control
         _view.SetViewport(new SizeF(viewport.Width, viewport.Height));
         UpdateScrollBars();
     }
+
+    protected override bool IsInputKey(Keys keyData) => (keyData & ~Keys.Shift) is Keys.Left or Keys.Right or Keys.Up or Keys.Down || base.IsInputKey(keyData);
 
     private void UpdateContent()
     {
@@ -291,6 +320,13 @@ public sealed class CanvasControl : Control
         Invalidate();
         ViewChanged?.Invoke(this, EventArgs.Empty);
         UpdateHover(PointToClient(Cursor.Position));
+    }
+
+    private Point? CellAt(Point screen)
+    {
+        if (_diagram is null || !ViewportRect.Contains(screen)) return null;
+        var (x, y) = _renderer.Geometry.CellAt(_view.ScreenToLogical(screen));
+        return _diagram.Canvas.InBounds(x, y) ? new Point(x, y) : null;
     }
 
     protected override void Dispose(bool disposing)

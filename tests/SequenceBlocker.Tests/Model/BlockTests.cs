@@ -84,4 +84,28 @@ public class BlockTests
         Assert.Throws<ArgumentException>(() => Lifeline.Standard(new Message(MessageType.InlineToRight, "m")));
         Assert.Throws<ArgumentException>(() => Lifeline.End(new Message(MessageType.FromLeft, "m")));
     }
+
+    [Fact]
+    public void Clone_Activity_IsIndependent_KeepsTypeAndMessages_ResetsDepth()
+    {
+        var original = new Activity(ActivityType.End, 3, [new Message(MessageType.FromLeft, "f")]);
+        var copy = Assert.IsType<Activity>(original.Clone());
+
+        Assert.NotSame(original, copy);
+        Assert.Equal(ActivityType.End, copy.Type);
+        Assert.Equal(0, copy.Depth);
+        Assert.Equal("f", Assert.Single(copy.Messages).Name);
+    }
+
+    [Fact]
+    public void Clone_Lifeline_KeepsObjectInfoAndReceivers()
+    {
+        var original = new Lifeline(LifelineType.Standard, null, [new Message(MessageType.InlineFromLeft)]);
+        var copy = Assert.IsType<Lifeline>(original.Clone());
+        Assert.NotSame(original, copy);
+        Assert.Single(copy.Messages);
+
+        var start = Lifeline.Start(Info);
+        Assert.Equal(Info, Assert.IsType<Lifeline>(start.Clone()).ObjectInfo);
+    }
 }

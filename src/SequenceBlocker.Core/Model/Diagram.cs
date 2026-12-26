@@ -11,12 +11,12 @@ public sealed class Diagram
     public string Name
     {
         get => _name;
-        set => _name = Guard.NotBlank(value, nameof(value));
+        internal set => _name = Guard.NotBlank(value, nameof(value));
     }
     public string Description
     {
         get => _description;
-        set => _description = value ?? string.Empty;
+        internal set => _description = value ?? string.Empty;
     }
     public Canvas Canvas { get; }
 

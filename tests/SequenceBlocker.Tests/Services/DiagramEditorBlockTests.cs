@@ -88,4 +88,19 @@ public class DiagramEditorBlockTests
         Assert.True(e.C(1, 1).IsEmpty);
         Assert.Equal(0, count);
     }
+
+    [Fact]
+    public void SetInfo_RenamesDiagramAndDefaultHeader_OnlyWhenChanged()
+    {
+        var e = NewEditor();
+        int count = 0;
+        e.Changed += (_, _) => count++;
+
+        Assert.True(e.SetInfo("Order", "text").IsSuccess);
+        Assert.Equal("Order", e.Canvas.MainFrame!.Name);
+        Assert.True(e.SetInfo("Order", "text").IsSuccess);
+        Assert.Equal(1, count);
+        Assert.False(e.SetInfo("  ", "").IsSuccess);
+        Assert.Equal("Order", e.Diagram.Name);
+    }
 }

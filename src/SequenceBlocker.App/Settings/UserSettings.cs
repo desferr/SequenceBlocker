@@ -12,6 +12,7 @@ public sealed class UserSettings
 
     public bool ShowGrid { get; set; } = true;
     public bool ShowFrames { get; set; } = true;
+    public bool ConfirmDiscardMessages { get; set; } = false;
 
     public int? WindowX { get; set; }
     public int? WindowY { get; set; }

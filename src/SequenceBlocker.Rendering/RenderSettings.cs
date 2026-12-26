@@ -59,4 +59,8 @@ public class RenderSettings
     public float FrameTabRightMargin { get; init; } = 8;
     public float FrameTextPadding { get; init; } = 4;
     public float FrameCharWidthRatio { get; init; } = 0.66f;
+
+    public Color SelectionColor { get; init; } = Color.FromArgb(0, 120, 215);
+    public float SelectionLineWidth { get; init; } = 2f;
+    public int SelectionFillAlpha { get; init; } = 40;
 }

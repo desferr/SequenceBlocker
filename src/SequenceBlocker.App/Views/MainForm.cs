@@ -5,25 +5,48 @@ using SequenceBlocker.Core.Model;
 
 namespace SequenceBlocker.App.Views;
 
-public sealed class MainForm : Form, IMainView
+public sealed class MainForm : Form, IMainView, IEditorView
 {
     private const float ButtonZoomStep = 1.25f;
+    private const int MessageDurationMs = 5000;
 
     private readonly MainPresenter _presenter;
+    private readonly EditingPresenter _editing;
     private readonly UserSettings _userSettings = UserSettings.Load(UserSettings.DefaultPath);
 
     private readonly CanvasControl _canvas = new() { Dock = DockStyle.Fill };
+    private readonly DiagramPanel _diagramPanel = new() { Dock = DockStyle.Top };
+    private readonly ToolboxPanel _toolbox = new() { Dock = DockStyle.Fill };
     private readonly SplitContainer _outerSplit = new() { Dock = DockStyle.Fill };
     private readonly SplitContainer _innerSplit = new() { Dock = DockStyle.Fill };
+    private readonly ContextMenuStrip _cellMenu = new();
 
-    private readonly ToolStripStatusLabel _cellLabel = new("Cell: -") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly ToolStripStatusLabel _cellLabel = new("Cell: -") { AutoSize = false, Width = 110, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly ToolStripStatusLabel _toolLabel = new("Tool: Select") { AutoSize = false, Width = 170, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly ToolStripStatusLabel _messageLabel = new("") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripStatusLabel _sizeLabel = new("");
     private readonly ToolStripStatusLabel _zoomLabel = new("Zoom: 100%");
+    private readonly System.Windows.Forms.Timer _messageTimer = new() { Interval = MessageDurationMs };
 
     private readonly ToolStripMenuItem _showGridItem = new("Show &Grid") { CheckOnClick = true };
     private readonly ToolStripMenuItem _showFramesItem = new("Show &Frames") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _confirmDiscardItem = new("Confirm before discarding &messages") { CheckOnClick = true };
 
     private readonly List<ToolStripItem> _needsDiagram = [];
+
+    public bool IsEditingText
+    {
+        get
+        {
+            Control? c = ActiveControl;
+            while (c is not null)
+            {
+                if (c is TextBoxBase or UpDownBase) return true;
+                c = (c as ContainerControl)?.ActiveControl;
+            }
+            return false;
+        }
+    }
 
     public MainForm(string? initialPath = null)
     {
@@ -36,6 +59,7 @@ public sealed class MainForm : Form, IMainView
         ApplyViewSettings();
 
         _presenter = new MainPresenter(this, new WinFormsDialogs(this));
+        _editing = new EditingPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings);
 
         if (initialPath is not null) Shown += (_, _) => _presenter.OpenPath(initialPath);
     }
@@ -43,17 +67,36 @@ public sealed class MainForm : Form, IMainView
     public void SetDiagram(Diagram diagram)
     {
         _canvas.Diagram = diagram;
+        _editing.Reset();
         UpdateCanvasStatus();
+        _diagramPanel.ShowDiagram(diagram);
     }
     public void RefreshDiagram()
     {
         _canvas.RefreshDiagram();
         UpdateCanvasStatus();
+        _editing.Revalidate();
+        _diagramPanel.ShowDiagram(_canvas.Diagram);
     }
     public void SetTitle(string title) => Text = title;
     public void SetCommandsEnabled(bool hasDiagram)
     {
         foreach (var item in _needsDiagram) item.Enabled = hasDiagram;
+    }
+    public void SetSelection(Point? cell) => _canvas.SelectedCell = cell;
+    public void EnsureCellVisible(Point cell) => _canvas.EnsureCellVisible(cell);
+    public void SetActiveTool(EditorTool tool)
+    {
+        _toolbox.SetActiveTool(tool);
+        _toolLabel.Text = $"Tool: {EditorTools.Title(tool)}";
+    }
+
+    public void ShowMessage(string text, MessageKind kind)
+    {
+        _messageTimer.Stop();
+        _messageLabel.Text = text;
+        _messageLabel.ForeColor = kind == MessageKind.Error ? Color.Firebrick : SystemColors.ControlText;
+        if (text.Length > 0) _messageTimer.Start();
     }
 
     private void BuildUi()
@@ -62,7 +105,10 @@ public sealed class MainForm : Form, IMainView
 
         _outerSplit.FixedPanel = FixedPanel.Panel1;
         _innerSplit.FixedPanel = FixedPanel.Panel2;
-        _outerSplit.Panel1.Controls.Add(Placeholder("Toolbox\n(Not yet created)"));
+        _outerSplit.Panel1.Controls.Add(_toolbox);
+        _outerSplit.Panel1.Controls.Add(_diagramPanel);
+        _diagramPanel.InfoEdited += (name, description) => _editing.SetDiagramInfo(name, description);
+        _diagramPanel.SizeEdited += (width, height) => _editing.ResizeCanvas(width, height);
         _outerSplit.Panel2.Controls.Add(_innerSplit);
         _innerSplit.Panel1.Controls.Add(_canvas);
         _innerSplit.Panel2.Controls.Add(Placeholder("Properties\n(Not yet created)"));
@@ -70,7 +116,8 @@ public sealed class MainForm : Form, IMainView
         var menu = BuildMenu();
         var toolbar = BuildToolbar();
         var status = new StatusStrip();
-        status.Items.AddRange([_cellLabel, _sizeLabel, _zoomLabel]);
+        status.Items.AddRange([_cellLabel, _toolLabel, _messageLabel, _sizeLabel, _zoomLabel]);
+        BuildCellMenu();
 
         Controls.Add(_outerSplit);
         Controls.Add(toolbar);
@@ -78,8 +125,19 @@ public sealed class MainForm : Form, IMainView
         Controls.Add(status);
         MainMenuStrip = menu;
 
+        _toolbox.ToolSelected += (_, tool) => _editing.SetTool(tool);
+
         _canvas.HoveredCellChanged += (_, _) => _cellLabel.Text = _canvas.HoveredCell is { } c ? $"Cell: ({c.X}, {c.Y})" : "Cell: -";
         _canvas.ViewChanged += (_, _) => UpdateZoomLabel();
+        _canvas.CellMouseDown += OnCanvasCellMouseDown;
+        _canvas.CellDoubleClicked += (_, e) => _editing.CellDoubleClicked(e.Cell);
+        _canvas.KeyDown += OnCanvasKeyDown;
+
+        _messageTimer.Tick += (_, _) =>
+        {
+            _messageTimer.Stop();
+            _messageLabel.Text = "";
+        };
 
         ResumeLayout(performLayout: false);
     }
@@ -91,13 +149,28 @@ public sealed class MainForm : Form, IMainView
         var file = new ToolStripMenuItem("&File");
         file.DropDownItems.AddRange(
         [
-            Command("&New...", () => _presenter.NewDiagram(), Keys.Control | Keys.N),
-            Command("&Open...", () => _presenter.Open(), Keys.Control | Keys.O),
+            Command("&New...", () => Committed(() => _presenter.NewDiagram()), Keys.Control | Keys.N),
+            Command("&Open...", () => Committed(() => _presenter.Open()), Keys.Control | Keys.O),
             new ToolStripSeparator(),
-            Command("&Save", () => _presenter.Save(), Keys.Control | Keys.S, needsDiagram: true),
-            Command("Save &As...", () => _presenter.SaveAs(), Keys.Control | Keys.Shift | Keys.S, needsDiagram: true),
+            Command("&Save", () => Committed(() => _presenter.Save()), Keys.Control | Keys.S, needsDiagram: true),
+            Command("Save &As...", () => Committed(() => _presenter.SaveAs()), Keys.Control | Keys.Shift | Keys.S, needsDiagram: true),
             new ToolStripSeparator(),
             Command("E&xit", Close, Keys.None, shortcutText: "Alt+F4")
+        ]);
+
+        _confirmDiscardItem.CheckedChanged += (_, _) => _userSettings.ConfirmDiscardMessages = _confirmDiscardItem.Checked;
+
+        var edit = new ToolStripMenuItem("&Edit");
+        edit.DropDownItems.AddRange(
+        [
+            Command("Cu&t", () => _editing.Cut(), Keys.Control | Keys.X, needsDiagram: true),
+            Command("&Copy", () => _editing.Copy(), Keys.Control | Keys.C, needsDiagram: true),
+            Command("&Paste", () => _editing.Paste(), Keys.Control | Keys.V, needsDiagram: true),
+            Command("&Delete", () => _editing.DeleteSelected(), Keys.Delete, needsDiagram: true),
+            new ToolStripSeparator(),
+            Command("&Edit Block...", () => _editing.EditSelected(), Keys.F2, needsDiagram: true),
+            new ToolStripSeparator(),
+            _confirmDiscardItem
         ]);
 
         _showGridItem.CheckedChanged += (_, _) => _canvas.ShowGrid = _showGridItem.Checked;
@@ -119,7 +192,7 @@ public sealed class MainForm : Form, IMainView
         help.DropDownItems.Add(Command("&About", ShowAbout));
 
         var menu = new MenuStrip();
-        menu.Items.AddRange([file, view, help]);
+        menu.Items.AddRange([file, edit, view, help]);
         return menu;
     }
 
@@ -128,9 +201,9 @@ public sealed class MainForm : Form, IMainView
         var toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden };
         toolbar.Items.AddRange(
         [
-            Button("New", () => _presenter.NewDiagram()),
-            Button("Open", () => _presenter.Open()),
-            Button("Save", () => _presenter.Save(), needsDiagram: true),
+            Button("New", () => Committed(() => _presenter.NewDiagram())),
+            Button("Open", () => Committed(() => _presenter.Open())),
+            Button("Save", () => Committed(() => _presenter.Save()), needsDiagram: true),
             new ToolStripSeparator(),
             Button("Zoom -", () => _canvas.ZoomBy(1 / ButtonZoomStep), needsDiagram: true),
             Button("Zoom +", () => _canvas.ZoomBy(ButtonZoomStep), needsDiagram: true),
@@ -138,6 +211,36 @@ public sealed class MainForm : Form, IMainView
             Button("Fit", () => _canvas.ZoomToFit(), needsDiagram: true)
         ]);
         return toolbar;
+    }
+
+    private void BuildCellMenu()
+    {
+        var setBlock = new ToolStripMenuItem("Set &Block");
+        foreach (var tool in EditorTools.All.Where(EditorTools.IsBlockTool))
+        {
+            var item = new ToolStripMenuItem(EditorTools.Title(tool));
+            item.Click += (_, _) => _editing.PlaceBlock(tool);
+            setBlock.DropDownItems.Add(item);
+        }
+
+        var edit = new ToolStripMenuItem("&Edit...");
+        var cut = new ToolStripMenuItem("Cu&t");
+        var copy = new ToolStripMenuItem("&Copy");
+        var paste = new ToolStripMenuItem("&Paste");
+        var delete = new ToolStripMenuItem("&Delete");
+        edit.Click += (_, _) => _editing.EditSelected();
+        cut.Click += (_, _) => _editing.Cut();
+        copy.Click += (_, _) => _editing.Copy();
+        paste.Click += (_, _) => _editing.Paste();
+        delete.Click += (_, _) => _editing.DeleteSelected();
+
+        _cellMenu.Items.AddRange([setBlock, edit, new ToolStripSeparator(), cut, copy, paste, delete]);
+        _cellMenu.Opening += (_, _) =>
+        {
+            bool hasBlock = _editing.SelectedBlock is not null;
+            edit.Enabled = cut.Enabled = copy.Enabled = delete.Enabled = hasBlock;
+            paste.Enabled = _editing.HasClipboard;
+        };
     }
 
     private ToolStripMenuItem Command(string text, Action action, Keys keys = Keys.None, bool needsDiagram = false, string? shortcutText = null)
@@ -156,13 +259,53 @@ public sealed class MainForm : Form, IMainView
         return button;
     }
 
+    private void OnCanvasCellMouseDown(object? sender, CellMouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left)
+        {
+            _editing.CellClicked(e.Cell);
+        }
+        else
+        {
+            _editing.CellRightClicked(e.Cell);
+            _cellMenu.Show(_canvas, e.Location);
+        }
+    }
+    private void OnCanvasKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Modifiers != Keys.None) return;
+
+        switch (e.KeyCode)
+        {
+            case Keys.Left: _editing.MoveSelection(-1, 0); break;
+            case Keys.Right: _editing.MoveSelection(1, 0); break;
+            case Keys.Up: _editing.MoveSelection(0, -1); break;
+            case Keys.Down: _editing.MoveSelection(0, 1); break;
+            case Keys.Enter: _editing.EditSelected(); break;
+            case Keys.Escape: _editing.Escape(); break;
+            default:
+                if (DigitOf(e.KeyCode) is not { } digit || EditorTools.FromDigit(digit) is not { } tool) return;
+                _editing.SetTool(tool);
+                break;
+        }
+
+        e.Handled = true;
+        e.SuppressKeyPress = true;
+    }
+    private static int? DigitOf(Keys keys) => keys switch
+    {
+        >= Keys.D0 and <= Keys.D9 => keys - Keys.D0,
+        >= Keys.NumPad0 and <= Keys.NumPad9 => keys - Keys.NumPad0,
+        _ => null
+    };
+
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
 
         _outerSplit.Panel1MinSize = 120;
         _outerSplit.Panel2MinSize = 300;
-        int left = Math.Clamp(200, _outerSplit.Panel1MinSize, Math.Max(_outerSplit.Panel1MinSize, _outerSplit.Width - _outerSplit.Panel2MinSize - _outerSplit.SplitterWidth));
+        int left = Math.Clamp(230, _outerSplit.Panel1MinSize, Math.Max(_outerSplit.Panel1MinSize, _outerSplit.Width - _outerSplit.Panel2MinSize - _outerSplit.SplitterWidth));
         _outerSplit.SplitterDistance = left;
 
         int innerWidth = _outerSplit.Width - left - _outerSplit.SplitterWidth;
@@ -175,6 +318,7 @@ public sealed class MainForm : Form, IMainView
         base.OnFormClosing(e);
         if (e.Cancel) return;
 
+        _diagramPanel.Commit();
         if (!_presenter.ConfirmCanClose())
         {
             e.Cancel = true;
@@ -182,6 +326,18 @@ public sealed class MainForm : Form, IMainView
         }
 
         SaveUserSettings();
+    }
+
+    protected override bool ProcessCmdKey(ref System.Windows.Forms.Message msg, Keys keyData)
+    {
+        if (IsEditingText && keyData is Keys.Delete or (Keys.Control | Keys.C) or (Keys.Control | Keys.V) or (Keys.Control | Keys.X)) return false;
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _messageTimer.Dispose();
+        base.Dispose(disposing);
     }
 
     private void RestoreWindow()
@@ -206,6 +362,7 @@ public sealed class MainForm : Form, IMainView
     {
         _showGridItem.Checked = _userSettings.ShowGrid;
         _showFramesItem.Checked = _userSettings.ShowFrames;
+        _confirmDiscardItem.Checked = _userSettings.ConfirmDiscardMessages;
         _canvas.ShowGrid = _userSettings.ShowGrid;
         _canvas.ShowFrames = _userSettings.ShowFrames;
     }
@@ -220,10 +377,17 @@ public sealed class MainForm : Form, IMainView
         _userSettings.WindowMaximized = WindowState == FormWindowState.Maximized;
         _userSettings.ShowGrid = _showGridItem.Checked;
         _userSettings.ShowFrames = _showFramesItem.Checked;
+        _userSettings.ConfirmDiscardMessages = _confirmDiscardItem.Checked;
         _userSettings.Save(UserSettings.DefaultPath);
     }
 
     private void UpdateZoomLabel() => _zoomLabel.Text = $"Zoom: {(int)Math.Round(_canvas.Zoom * 100)}%";
     private void UpdateCanvasStatus() => _sizeLabel.Text = _canvas.Diagram is { } d ? $"Canvas: {d.Canvas.SizeWidth}x{d.Canvas.SizeHeight}" : "";
     private void ShowAbout() => MessageBox.Show(this, "SequenceBlocker\nSequence diagram editor", "About", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+    private void Committed(Action action)
+    {
+        _diagramPanel.Commit();
+        action();
+    }
 }

@@ -84,4 +84,18 @@ public sealed class ViewTransform
         OffsetX = Math.Clamp(OffsetX, 0, maxX);
         OffsetY = Math.Clamp(OffsetY, 0, maxY);
     }
+
+    public void EnsureVisible(RectangleF logical)
+    {
+        float width = Viewport.Width / Zoom;
+        float height = Viewport.Height / Zoom;
+
+        if (logical.Left < OffsetX || logical.Width > width) OffsetX = logical.Left;
+        else if (logical.Right > OffsetX + width) OffsetX = logical.Right - width;
+
+        if (logical.Top < OffsetY || logical.Height > height) OffsetY = logical.Top;
+        else if (logical.Bottom > OffsetY + height) OffsetY = logical.Bottom - height;
+
+        Clamp();
+    }
 }

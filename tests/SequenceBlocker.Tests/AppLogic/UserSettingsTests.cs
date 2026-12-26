@@ -74,4 +74,14 @@ public class UserSettingsTests : IDisposable
 
         Assert.False(new UserSettings().Save(Path.Combine(blocker, "settings.json")));
     }
+
+    [Fact]
+    public void ConfirmDiscardMessages_IsOffByDefault_AndRoundTrips()
+    {
+        Assert.False(new UserSettings().ConfirmDiscardMessages);
+
+        string path = _dir.FilePath("settings.json");
+        new UserSettings { ConfirmDiscardMessages = true }.Save(path);
+        Assert.True(UserSettings.Load(path).ConfirmDiscardMessages);
+    }
 }
