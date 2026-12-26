@@ -134,39 +134,12 @@ public class EditingPresenterTests
     [Theory]
     [InlineData(EditorTool.LifelineStandard, LifelineType.Standard)]
     [InlineData(EditorTool.LifelineEnd, LifelineType.End)]
-    public void PlainLifelineTools_PlaceWithoutAskingForAnObject(EditorTool tool, LifelineType expected)
+    public void PlainLifeline_WithoutObjectInfo(EditorTool tool, LifelineType expected)
     {
         var p = WithTool(tool);
         p.CellClicked(new Point(2, 2));
 
         Assert.Equal(expected, Assert.IsType<Lifeline>(BlockAt(2, 2)).Type);
-        Assert.Equal(0, _dialogs.ObjectInfoAsked);
-    }
-
-    [Theory]
-    [InlineData(EditorTool.LifelineStart, LifelineType.Start)]
-    [InlineData(EditorTool.LifelineNewborn, LifelineType.Newborn)]
-    public void ObjectLifelineTools_AskForObjectInfo(EditorTool tool, LifelineType expected)
-    {
-        _dialogs.ObjectInfoAnswer = new ObjectInfo("Order", "o");
-        var p = WithTool(tool);
-        p.CellClicked(new Point(2, 2));
-
-        var lifeline = Assert.IsType<Lifeline>(BlockAt(2, 2));
-        Assert.Equal(expected, lifeline.Type);
-        Assert.Equal(new ObjectInfo("Order", "o"), lifeline.ObjectInfo);
-        Assert.Equal(1, _dialogs.ObjectInfoAsked);
-    }
-
-    [Fact]
-    public void ObjectLifeline_DialogCancelled_PlacesNothing()
-    {
-        _dialogs.ObjectInfoAnswer = null;
-        var p = WithTool(EditorTool.LifelineStart);
-        p.CellClicked(new Point(2, 2));
-
-        Assert.Null(BlockAt(2, 2));
-        Assert.Equal(0, _changes);
     }
 
     [Fact]
@@ -340,83 +313,6 @@ public class EditingPresenterTests
         => Assert.Throws<ArgumentException>(() => Create().PlaceBlock(tool));
 
     [Fact]
-    public void Edit_StartLifeline_ReplacesObjectInfo()
-    {
-        _editor.SetBlock(1, 1, Lifeline.Start(new ObjectInfo("A", "a")));
-        var p = Create();
-        p.CellClicked(new Point(1, 1));
-        _dialogs.ObjectInfoAnswer = new ObjectInfo("B", "b");
-
-        p.EditSelected();
-
-        Assert.Equal(new ObjectInfo("A", "a"), _dialogs.LastInitial);
-        var lifeline = Assert.IsType<Lifeline>(BlockAt(1, 1));
-        Assert.Equal(LifelineType.Start, lifeline.Type);
-        Assert.Equal(new ObjectInfo("B", "b"), lifeline.ObjectInfo);
-    }
-
-    [Fact]
-    public void Edit_Newborn_KeepsType()
-    {
-        _editor.SetBlock(1, 1, Lifeline.Newborn(new ObjectInfo("A", "a")));
-        var p = Create();
-        p.CellClicked(new Point(1, 1));
-        _dialogs.ObjectInfoAnswer = new ObjectInfo("B", "");
-
-        p.EditSelected();
-
-        Assert.Equal(LifelineType.Newborn, Assert.IsType<Lifeline>(BlockAt(1, 1)).Type);
-    }
-
-    [Fact]
-    public void Edit_Cancelled_OrUnchanged_ChangesNothing()
-    {
-        var info = new ObjectInfo("A", "a");
-        _editor.SetBlock(1, 1, Lifeline.Start(info));
-        var p = Create();
-        p.CellClicked(new Point(1, 1));
-        int before = _changes;
-
-        _dialogs.ObjectInfoAnswer = null;
-        p.EditSelected();
-        _dialogs.ObjectInfoAnswer = info;
-        p.EditSelected();
-
-        Assert.Equal(before, _changes);
-    }
-
-    [Fact]
-    public void Edit_ActivityOrEmptyCell_ShowsHint_WithoutDialog()
-    {
-        _editor.Put(1, 1, ActivityType.Single);
-        var p = Create();
-
-        p.CellClicked(new Point(1, 1));
-        p.EditSelected();
-        Assert.Equal(0, _dialogs.ObjectInfoAsked);
-        Assert.NotEqual("", _view.LastText);
-
-        p.CellClicked(new Point(4, 4));
-        p.EditSelected();
-        Assert.Equal(0, _dialogs.ObjectInfoAsked);
-    }
-
-    [Fact]
-    public void DoubleClick_EditsOnlyInSelectMode()
-    {
-        _editor.SetBlock(1, 1, Lifeline.Start(new ObjectInfo("A", "a")));
-        _dialogs.ObjectInfoAnswer = new ObjectInfo("B", "b");
-
-        var painting = WithTool(EditorTool.ActivitySingle);
-        painting.CellDoubleClicked(new Point(1, 1));
-        Assert.Equal(0, _dialogs.ObjectInfoAsked);
-
-        var selecting = Create();
-        selecting.CellDoubleClicked(new Point(1, 1));
-        Assert.Equal(1, _dialogs.ObjectInfoAsked);
-    }
-
-    [Fact]
     public void CopyPaste_CreatesIndependentCopies()
     {
         _editor.Put(1, 1, ActivityType.Start, new Message(MessageType.ToRight, "f", ["a"]));
@@ -556,5 +452,36 @@ public class EditingPresenterTests
 
         Assert.Equal(4, _editor.Canvas.SizeWidth);
         Assert.Null(p.SelectedCell);
+    }
+
+    [Fact]
+    public void ApplyTool_UsesActiveToolOnSelectedCell()
+    {
+        var p = Create();
+        p.MoveSelection(1, 0);
+
+        p.ApplyTool();
+        Assert.Null(BlockAt(0, 0));
+
+        p.SetTool(EditorTool.ActivitySingle);
+        p.ApplyTool();
+        Assert.IsType<Activity>(BlockAt(0, 0));
+
+        p.SetTool(EditorTool.Eraser);
+        p.ApplyTool();
+        Assert.Null(BlockAt(0, 0));
+    }
+
+    [Theory]
+    [InlineData(EditorTool.LifelineStart, LifelineType.Start)]
+    [InlineData(EditorTool.LifelineNewborn, LifelineType.Newborn)]
+    public void ObjectLifelineTools_PlaceWithDefaultObjectInfo(EditorTool tool, LifelineType expected)
+    {
+        var p = WithTool(tool);
+        p.CellClicked(new Point(2, 2));
+
+        var lifeline = Assert.IsType<Lifeline>(BlockAt(2, 2));
+        Assert.Equal(expected, lifeline.Type);
+        Assert.Equal(new ObjectInfo("Object", ""), lifeline.ObjectInfo);
     }
 }

@@ -20,6 +20,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
     private readonly SplitContainer _outerSplit = new() { Dock = DockStyle.Fill };
     private readonly SplitContainer _innerSplit = new() { Dock = DockStyle.Fill };
     private readonly ContextMenuStrip _cellMenu = new();
+    private readonly PropertiesPanel _properties = new() { Dock = DockStyle.Fill };
 
     private readonly ToolStripStatusLabel _cellLabel = new("Cell: -") { AutoSize = false, Width = 110, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripStatusLabel _toolLabel = new("Tool: Select") { AutoSize = false, Width = 170, TextAlign = ContentAlignment.MiddleLeft };
@@ -60,6 +61,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
 
         _presenter = new MainPresenter(this, new WinFormsDialogs(this));
         _editing = new EditingPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings);
+        _properties.Attach(new InspectorPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings), () => _editing.SelectedCell);
 
         if (initialPath is not null) Shown += (_, _) => _presenter.OpenPath(initialPath);
     }
@@ -77,19 +79,25 @@ public sealed class MainForm : Form, IMainView, IEditorView
         UpdateCanvasStatus();
         _editing.Revalidate();
         _diagramPanel.ShowDiagram(_canvas.Diagram);
+        _properties.RequestRefresh();
     }
     public void SetTitle(string title) => Text = title;
     public void SetCommandsEnabled(bool hasDiagram)
     {
         foreach (var item in _needsDiagram) item.Enabled = hasDiagram;
     }
-    public void SetSelection(Point? cell) => _canvas.SelectedCell = cell;
+    public void SetSelection(Point? cell)
+    {
+        _canvas.SelectedCell = cell;
+        _properties.RequestRefresh();
+    }
     public void EnsureCellVisible(Point cell) => _canvas.EnsureCellVisible(cell);
     public void SetActiveTool(EditorTool tool)
     {
         _toolbox.SetActiveTool(tool);
         _toolLabel.Text = $"Tool: {EditorTools.Title(tool)}";
     }
+    public void FocusProperties() => _properties.FocusFirst();
 
     public void ShowMessage(string text, MessageKind kind)
     {
@@ -111,7 +119,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
         _diagramPanel.SizeEdited += (width, height) => _editing.ResizeCanvas(width, height);
         _outerSplit.Panel2.Controls.Add(_innerSplit);
         _innerSplit.Panel1.Controls.Add(_canvas);
-        _innerSplit.Panel2.Controls.Add(Placeholder("Properties\n(Not yet created)"));
+        _innerSplit.Panel2.Controls.Add(_properties);
 
         var menu = BuildMenu();
         var toolbar = BuildToolbar();
@@ -142,8 +150,6 @@ public sealed class MainForm : Form, IMainView, IEditorView
         ResumeLayout(performLayout: false);
     }
 
-    private static Label Placeholder(string text) => new() { Text = text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = SystemColors.GrayText };
-
     private MenuStrip BuildMenu()
     {
         var file = new ToolStripMenuItem("&File");
@@ -163,6 +169,8 @@ public sealed class MainForm : Form, IMainView, IEditorView
         var edit = new ToolStripMenuItem("&Edit");
         edit.DropDownItems.AddRange(
         [
+            Command("&Apply Tool", () => _editing.ApplyTool(), needsDiagram: true, shortcutText: "Space"),
+            new ToolStripSeparator(),
             Command("Cu&t", () => _editing.Cut(), Keys.Control | Keys.X, needsDiagram: true),
             Command("&Copy", () => _editing.Copy(), Keys.Control | Keys.C, needsDiagram: true),
             Command("&Paste", () => _editing.Paste(), Keys.Control | Keys.V, needsDiagram: true),
@@ -283,6 +291,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
             case Keys.Down: _editing.MoveSelection(0, 1); break;
             case Keys.Enter: _editing.EditSelected(); break;
             case Keys.Escape: _editing.Escape(); break;
+            case Keys.Space: _editing.ApplyTool(); break;
             default:
                 if (DigitOf(e.KeyCode) is not { } digit || EditorTools.FromDigit(digit) is not { } tool) return;
                 _editing.SetTool(tool);
@@ -311,7 +320,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
         int innerWidth = _outerSplit.Width - left - _outerSplit.SplitterWidth;
         _innerSplit.Panel1MinSize = 200;
         _innerSplit.Panel2MinSize = 160;
-        _innerSplit.SplitterDistance = Math.Clamp(innerWidth - 260 - _innerSplit.SplitterWidth, _innerSplit.Panel1MinSize, Math.Max(_innerSplit.Panel1MinSize, innerWidth - _innerSplit.Panel2MinSize - _innerSplit.SplitterWidth));
+        _innerSplit.SplitterDistance = Math.Clamp(innerWidth - 300 - _innerSplit.SplitterWidth, _innerSplit.Panel1MinSize, Math.Max(_innerSplit.Panel1MinSize, innerWidth - _innerSplit.Panel2MinSize - _innerSplit.SplitterWidth));
     }
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
@@ -319,6 +328,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
         if (e.Cancel) return;
 
         _diagramPanel.Commit();
+        _properties.Commit();
         if (!_presenter.ConfirmCanClose())
         {
             e.Cancel = true;
@@ -388,6 +398,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
     private void Committed(Action action)
     {
         _diagramPanel.Commit();
+        _properties.Commit();
         action();
     }
 }

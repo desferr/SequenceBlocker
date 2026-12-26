@@ -11,4 +11,5 @@ public interface IEditorView
     void EnsureCellVisible(Point cell);
     void SetActiveTool(EditorTool tool);
     void ShowMessage(string text, MessageKind kind);
+    void FocusProperties();
 }

@@ -109,24 +109,8 @@ public sealed class EditingPresenter
     public void EditSelected()
     {
         if (Target() is not { } t) return;
-
-        var block = BlockAt(t.Editor, t.Cell);
-        if (block is null)
-        {
-            Info("The cell is empty.");
-            return;
-        }
-
-        if (block is Lifeline { Type: LifelineType.Start or LifelineType.Newborn, ObjectInfo: { } info } lifeline)
-        {
-            var updated = _dialogs.AskObjectInfo($"Edit object ({EditorTools.Title(ToolFor(lifeline.Type))})", info);
-            if (updated is null || updated == info) return;
-
-            Report(t.Editor.SetBlock(t.Cell.X, t.Cell.Y, new Lifeline(lifeline.Type, updated)));
-            return;
-        }
-
-        Info("This block has no editable parameters yet.");
+        if (BlockAt(t.Editor, t.Cell) is null) Info("The cell is empty");
+        else _view.FocusProperties();
     }
     public void Copy()
     {
@@ -151,6 +135,17 @@ public sealed class EditingPresenter
 
         if (!ConfirmDiscard(BlockAt(t.Editor, t.Cell))) return;
         Report(t.Editor.SetBlock(t.Cell.X, t.Cell.Y, _clipboard.Clone()));
+    }
+    public void ApplyTool()
+    {
+        if (Target() is not { } t) return;
+        if (ActiveTool == EditorTool.Select)
+        {
+            Info("Choose a block tool or the Eraser first.");
+            return;
+        }
+
+        CellClicked(t.Cell);
     }
 
     public void SetDiagramInfo(string name, string description)
@@ -181,12 +176,7 @@ public sealed class EditingPresenter
 
         if (!ConfirmDiscard(existing)) return;
 
-        ObjectInfo? info = null;
-        if (EditorTools.NeedsObjectInfo(tool))
-        {
-            info = _dialogs.AskObjectInfo($"{EditorTools.Title(tool)} - object", null);
-            if (info is null) return;
-        }
+        var info = EditorTools.NeedsObjectInfo(tool) ? new ObjectInfo("Object", "") : null;
 
         Report(editor.SetBlock(cell.X, cell.Y, EditorTools.CreateBlock(tool, info)));
     }

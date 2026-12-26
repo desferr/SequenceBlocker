@@ -17,7 +17,7 @@ internal sealed class ToolboxPanel : UserControl
 
     public ToolboxPanel()
     {
-        var caption = new Label { Text = "Tools (keys 1-9, 0)", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 6, 0, 6) };
+        var caption = new Label { Text = "Tools (keys 1-9, 0; Space applies)", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 6, 0, 6) };
 
         foreach (var tool in EditorTools.All) _list.Items.Add(new Item(tool));
         _list.SelectedIndex = 0;
