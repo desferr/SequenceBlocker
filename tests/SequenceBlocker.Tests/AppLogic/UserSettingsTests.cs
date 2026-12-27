@@ -1,4 +1,7 @@
 using SequenceBlocker.App.Settings;
+using SequenceBlocker.Core.Model.Blocks;
+using System.Drawing;
+using System.Runtime;
 
 namespace SequenceBlocker.Tests.AppLogic;
 
@@ -78,10 +81,24 @@ public class UserSettingsTests : IDisposable
     [Fact]
     public void ConfirmDiscardMessages_IsOffByDefault_AndRoundTrips()
     {
-        Assert.False(new UserSettings().ConfirmDiscardMessages);
+        Assert.False(new UserSettings().ConfirmDataLoss);
 
         string path = _dir.FilePath("settings.json");
-        new UserSettings { ConfirmDiscardMessages = true }.Save(path);
-        Assert.True(UserSettings.Load(path).ConfirmDiscardMessages);
+        new UserSettings { ConfirmDataLoss = true }.Save(path);
+        Assert.True(UserSettings.Load(path).ConfirmDataLoss);
+    }
+
+    [Fact]
+    public void ColorsAndRenderSettings_SurviveSaving()
+    {
+        string path = _dir.FilePath("settings.json");
+        var s = new UserSettings { Render = new() { CellWidth = 180 } };
+        s.Editor.ErrorColor = Color.Blue;
+        s.Save(path);
+
+        var loaded = UserSettings.Load(path);
+
+        Assert.Equal(180, loaded.Render.CellWidth);
+        Assert.Equal(Color.Blue.ToArgb(), loaded.Editor.ErrorColor.ToArgb());
     }
 }

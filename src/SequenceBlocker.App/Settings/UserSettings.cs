@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SequenceBlocker.Rendering;
 
 namespace SequenceBlocker.App.Settings;
 
@@ -7,12 +8,16 @@ public sealed class UserSettings
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new ColorJsonConverter() }
     };
+
+    public EditorSettings Editor { get; set; } = new();
+    public RenderSettings Render { get; set; } = new();
 
     public bool ShowGrid { get; set; } = true;
     public bool ShowFrames { get; set; } = true;
-    public bool ConfirmDiscardMessages { get; set; } = false;
+    public bool ConfirmDataLoss { get; set; } = false;
 
     public int? WindowX { get; set; }
     public int? WindowY { get; set; }
@@ -30,9 +35,12 @@ public sealed class UserSettings
 
             var settings = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(path), Options) ?? new UserSettings();
             settings.DropAbsurdWindowBounds();
+            settings.Editor ??= new EditorSettings();
+            settings.Editor.Normalize();
+            if (settings.Render is null || Check(settings.Render) is not null) settings.Render = new RenderSettings();
             return settings;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
         {
             return new UserSettings();
         }
@@ -57,5 +65,20 @@ public sealed class UserSettings
         if (sane) return;
 
         WindowX = WindowY = WindowWidth = WindowHeight = null;
+    }
+
+    public static T Copy<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, Options), Options)!;
+
+    public static string? Check(RenderSettings render)
+    {
+        try
+        {
+            using var renderer = new DiagramRenderer(render);
+            return null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or OverflowException or OutOfMemoryException)
+        {
+            return ex.Message;
+        }
     }
 }

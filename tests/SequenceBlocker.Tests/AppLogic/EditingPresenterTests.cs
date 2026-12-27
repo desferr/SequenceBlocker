@@ -183,7 +183,7 @@ public class EditingPresenterTests
     [Fact]
     public void Replace_WithConfirmationOn_Declined_KeepsBlock()
     {
-        _settings.ConfirmDiscardMessages = true;
+        _settings.ConfirmDataLoss = true;
         _dialogs.ConfirmAnswer = false;
         _editor.Put(1, 1, ActivityType.Start, Msg(MessageType.FromLeft));
         var p = WithTool(EditorTool.ActivityEnd);
@@ -198,7 +198,7 @@ public class EditingPresenterTests
     [Fact]
     public void Replace_WithConfirmationOn_Accepted_Replaces()
     {
-        _settings.ConfirmDiscardMessages = true;
+        _settings.ConfirmDataLoss = true;
         _dialogs.ConfirmAnswer = true;
         _editor.Put(1, 1, ActivityType.Start, Msg(MessageType.FromLeft));
         var p = WithTool(EditorTool.ActivityEnd);
@@ -211,7 +211,7 @@ public class EditingPresenterTests
     [Fact]
     public void Replace_WithConfirmationOn_ButNoMessages_DoesNotAsk()
     {
-        _settings.ConfirmDiscardMessages = true;
+        _settings.ConfirmDataLoss = true;
         _editor.Put(1, 1, ActivityType.Start);
         var p = WithTool(EditorTool.ActivityEnd);
 
@@ -224,7 +224,7 @@ public class EditingPresenterTests
     [Fact]
     public void LifelineWithReceivers_CountsAsHavingMessages()
     {
-        _settings.ConfirmDiscardMessages = true;
+        _settings.ConfirmDataLoss = true;
         _dialogs.ConfirmAnswer = false;
         _editor.SetBlock(1, 1, Lifeline.Standard(Msg(MessageType.InlineFromLeft)));
         var p = WithTool(EditorTool.LifelineEnd);
@@ -260,7 +260,7 @@ public class EditingPresenterTests
     [Fact]
     public void Eraser_WithConfirmationOn_AsksWhenBlockHasMessages()
     {
-        _settings.ConfirmDiscardMessages = true;
+        _settings.ConfirmDataLoss = true;
         _dialogs.ConfirmAnswer = false;
         _editor.Put(1, 1, ActivityType.Single, Msg(MessageType.FromLeft));
         var p = WithTool(EditorTool.Eraser);
@@ -380,7 +380,7 @@ public class EditingPresenterTests
     [Fact]
     public void Paste_OverBlockWithMessages_AsksWhenEnabled()
     {
-        _settings.ConfirmDiscardMessages = true;
+        _settings.ConfirmDataLoss = true;
         _dialogs.ConfirmAnswer = false;
         _editor.Put(1, 1, ActivityType.Single);
         _editor.Put(2, 2, ActivityType.Single, Msg(MessageType.FromLeft));
@@ -483,5 +483,19 @@ public class EditingPresenterTests
         var lifeline = Assert.IsType<Lifeline>(BlockAt(2, 2));
         Assert.Equal(expected, lifeline.Type);
         Assert.Equal(new ObjectInfo("Object", ""), lifeline.ObjectInfo);
+    }
+
+    [Fact]
+    public void Delete_ObjectLifeline_WithConfirmation_CanBeRefused()
+    {
+        _settings.ConfirmDataLoss = true;
+        _dialogs.ConfirmAnswer = false;
+        _editor.SetBlock(1, 1, Lifeline.Start(new ObjectInfo("A", "a")));
+        var p = Create();
+        p.CellClicked(new Point(1, 1));
+
+        p.DeleteSelected();
+
+        Assert.NotNull(BlockAt(1, 1));
     }
 }

@@ -1,15 +1,16 @@
 using SequenceBlocker.App.Interfaces;
+using SequenceBlocker.App.Settings;
 
 namespace SequenceBlocker.App.Views;
 
-internal sealed class WinFormsDialogs(IWin32Window owner) : IDialogs
+internal sealed class WinFormsDialogs(IWin32Window owner, UserSettings settings) : IDialogs
 {
     private const string Filter = "SequenceBlocker diagrams (*.seqd)|*.seqd|All files (*.*)|*.*";
     private const string Caption = "SequenceBlocker";
 
     public NewDiagramRequest? AskNewDiagram()
     {
-        using var dialog = new NewDiagramDialog();
+        using var dialog = new NewDiagramDialog(settings.Editor);
         return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.Result : null;
     }
 

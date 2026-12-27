@@ -2,6 +2,7 @@ using SequenceBlocker.Core.Model;
 using SequenceBlocker.Core.Model.Frames;
 using SequenceBlocker.Core.Services;
 using SequenceBlocker.Rendering;
+using SequenceBlocker.App.Settings;
 using System.ComponentModel;
 
 namespace SequenceBlocker.App.Views;
@@ -15,11 +16,8 @@ public sealed class CellMouseEventArgs(Point cell, MouseButtons button, Point lo
 
 public sealed class CanvasControl : Control
 {
-    private const float WheelScrollPixels = 60f;
-    private const float ZoomPerNotch = 1.1f;
-    private const int EdgeZone = 30;
-    private static readonly Color WorkspaceColor = Color.FromArgb(232, 232, 232);
-    private static readonly RenderSettings InvalidPreview = new() { SelectionColor = Color.Firebrick };
+    private EditorSettings _options = new();
+    private RenderSettings _invalidPreview = new() { SelectionColor = Color.Firebrick };
 
     private readonly HScrollBar _hBar = new();
     private readonly VScrollBar _vBar = new();
@@ -57,7 +55,7 @@ public sealed class CanvasControl : Control
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         TabStop = true;
-        BackColor = WorkspaceColor;
+        BackColor = _options.WorkspaceColor;
         _renderer = new DiagramRenderer(_renderSettings);
 
         _hBar.Scroll += (_, e) =>
@@ -77,6 +75,19 @@ public sealed class CanvasControl : Control
         LayoutBars();
     }
 
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public EditorSettings Options
+    {
+        get => _options;
+        set
+        {
+            _options = value;
+            _view.SetZoomLimits(value.MinZoom, value.MaxZoom);
+            _autoScroll.Interval = value.AutoScrollInterval;
+            _invalidPreview = new RenderSettings { SelectionColor = value.InvalidColor };
+            AfterViewChanged(updateBars: true);
+        }
+    }
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Diagram? Diagram
     {
@@ -192,7 +203,7 @@ public sealed class CanvasControl : Control
     }
     public void ZoomToFit()
     {
-        _view.FitToViewport();
+        _view.FitToViewport(_options.FitMargin);
         AfterViewChanged(updateBars: true);
     }
 
@@ -206,7 +217,7 @@ public sealed class CanvasControl : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(WorkspaceColor);
+        g.Clear(_options.WorkspaceColor);
 
         var viewport = ViewportRect;
         if (_diagram is null || viewport.Width <= 0 || viewport.Height <= 0) return;
@@ -222,7 +233,7 @@ public sealed class CanvasControl : Control
 
         if (SelectedLayout() is { } layout)
         {
-            using var pen = new Pen(_renderSettings.SelectionColor, 3);
+            using var pen = new Pen(_renderSettings.SelectionColor, _options.SelectedFrameWidth);
             g.DrawRectangle(pen, layout.Rect.X, layout.Rect.Y, layout.Rect.Width, layout.Rect.Height);
             if (HandleRect() is { } handle)
             {
@@ -231,7 +242,7 @@ public sealed class CanvasControl : Control
             }
         }
 
-        if (_preview is { } p) SelectionOverlay.Draw(g, _renderer.Geometry, PreviewAllowed(p) ? _renderSettings : InvalidPreview, p.X, p.Y, p.Width, p.Height);
+        if (_preview is { } p) SelectionOverlay.Draw(g, _renderer.Geometry, PreviewAllowed(p) ? _renderSettings : _invalidPreview, p.X, p.Y, p.Width, p.Height);
 
         g.Restore(state);
     }
@@ -251,9 +262,9 @@ public sealed class CanvasControl : Control
         if (_diagram is null) return;
 
         float notches = e.Delta / 120f;
-        if ((ModifierKeys & Keys.Control) != 0) _view.ScrollByPixels(0, -notches * WheelScrollPixels);
-        else if ((ModifierKeys & Keys.Shift) != 0) _view.ScrollByPixels(-notches * WheelScrollPixels, 0);
-        else _view.ZoomAt(new PointF(e.X, e.Y), MathF.Pow(ZoomPerNotch, notches));
+        if ((ModifierKeys & Keys.Control) != 0) _view.ScrollByPixels(0, -notches * _options.WheelScrollPixels);
+        else if ((ModifierKeys & Keys.Shift) != 0) _view.ScrollByPixels(-notches * _options.WheelScrollPixels, 0);
+        else _view.ZoomAt(new PointF(e.X, e.Y), MathF.Pow(_options.WheelZoomStep, notches));
 
         AfterViewChanged(updateBars: true);
     }
@@ -378,7 +389,7 @@ public sealed class CanvasControl : Control
         UpdateBar(_hBar, content.Width, _view.Viewport.Width, _view.OffsetPixelsX);
         UpdateBar(_vBar, content.Height, _view.Viewport.Height, _view.OffsetPixelsY);
     }
-    private static void UpdateBar(ScrollBar bar, float contentPixels, float viewportPixels, float offsetPixels)
+    private void UpdateBar(ScrollBar bar, float contentPixels, float viewportPixels, float offsetPixels)
     {
         int total = (int)Math.Ceiling(contentPixels);
         int viewport = (int)Math.Floor(viewportPixels);
@@ -397,7 +408,7 @@ public sealed class CanvasControl : Control
         bar.Minimum = 0;
         bar.Maximum = total - 1;
         bar.LargeChange = viewport;
-        bar.SmallChange = 40;
+        bar.SmallChange = (int)_options.WheelScrollPixels;
         bar.Value = Math.Clamp((int)Math.Round(offsetPixels), 0, total - viewport);
     }
 
@@ -435,7 +446,7 @@ public sealed class CanvasControl : Control
     private RectangleF? HandleRect()
     {
         if (SelectedLayout() is not { } layout || layout.Frame is MainFrame) return null;
-        float size = 12 / _view.Zoom;
+        float size = _options.ResizeHandleSize / _view.Zoom;
         return new RectangleF(layout.Rect.Right - size / 2, layout.Rect.Bottom - size / 2, size, size);
     }
 
@@ -515,10 +526,10 @@ public sealed class CanvasControl : Control
         AfterViewChanged(updateBars: true);
         ContinueDrag(new Point(Math.Clamp(mouse.X, 0, Math.Max(view.Width - 1, 0)), Math.Clamp(mouse.Y, 0, Math.Max(view.Height - 1, 0))));
     }
-    private static float EdgeSpeed(int position, int length)
+    private float EdgeSpeed(int position, int length)
     {
-        int over = position < EdgeZone ? position - EdgeZone : position > length - EdgeZone ? position - (length - EdgeZone) : 0;
-        return Math.Clamp(over, -80, 80) * 0.6f;
+        int over = position < _options.EdgeScrollZone ? position - _options.EdgeScrollZone : position > length - _options.EdgeScrollZone ? position - (length - _options.EdgeScrollZone) : 0;
+        return Math.Clamp(over, -_options.EdgeScrollMaxDistance, _options.EdgeScrollMaxDistance) * _options.EdgeScrollSpeed;
     }
 
     protected override void Dispose(bool disposing)

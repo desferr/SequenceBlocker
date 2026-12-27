@@ -8,9 +8,6 @@ namespace SequenceBlocker.App.Views;
 
 public sealed class MainForm : Form, IMainView, IEditorView
 {
-    private const float ButtonZoomStep = 1.25f;
-    private const int MessageDurationMs = 5000;
-
     private readonly MainPresenter _presenter;
     private readonly EditingPresenter _editing;
     private readonly FramePresenter _framePresenter;
@@ -29,11 +26,11 @@ public sealed class MainForm : Form, IMainView, IEditorView
     private readonly ToolStripStatusLabel _messageLabel = new("") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripStatusLabel _sizeLabel = new("");
     private readonly ToolStripStatusLabel _zoomLabel = new("Zoom: 100%");
-    private readonly System.Windows.Forms.Timer _messageTimer = new() { Interval = MessageDurationMs };
+    private readonly System.Windows.Forms.Timer _messageTimer = new();
 
     private readonly ToolStripMenuItem _showGridItem = new("Show &Grid") { CheckOnClick = true };
     private readonly ToolStripMenuItem _showFramesItem = new("Show &Frames") { CheckOnClick = true };
-    private readonly ToolStripMenuItem _confirmDiscardItem = new("Confirm before discarding &messages") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _confirmDiscardItem = new("Confirm before deleting &data") { CheckOnClick = true };
 
     private readonly List<ToolStripItem> _needsDiagram = [];
 
@@ -60,8 +57,9 @@ public sealed class MainForm : Form, IMainView, IEditorView
         BuildUi();
         RestoreWindow();
         ApplyViewSettings();
+        ApplySettings();
 
-        _presenter = new MainPresenter(this, new WinFormsDialogs(this));
+        _presenter = new MainPresenter(this, new WinFormsDialogs(this, _userSettings));
         _editing = new EditingPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings);
         _framePresenter = new FramePresenter(this, _editing, () => _presenter.Editor);
         _properties.Attach(new InspectorPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings), _framePresenter, _editing);
@@ -116,7 +114,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
     {
         _messageTimer.Stop();
         _messageLabel.Text = text;
-        _messageLabel.ForeColor = kind == MessageKind.Error ? Color.Firebrick : SystemColors.ControlText;
+        _messageLabel.ForeColor = kind == MessageKind.Error ? _userSettings.Editor.ErrorColor : SystemColors.ControlText;
         if (text.Length > 0) _messageTimer.Start();
     }
 
@@ -180,7 +178,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
             Command("E&xit", Close, Keys.None, shortcutText: "Alt+F4")
         ]);
 
-        _confirmDiscardItem.CheckedChanged += (_, _) => _userSettings.ConfirmDiscardMessages = _confirmDiscardItem.Checked;
+        _confirmDiscardItem.CheckedChanged += (_, _) => _userSettings.ConfirmDataLoss = _confirmDiscardItem.Checked;
 
         var edit = new ToolStripMenuItem("&Edit");
         edit.DropDownItems.AddRange(
@@ -194,6 +192,8 @@ public sealed class MainForm : Form, IMainView, IEditorView
             new ToolStripSeparator(),
             Command("&Edit Block...", () => _editing.EditSelected(), Keys.F2, needsDiagram: true),
             new ToolStripSeparator(),
+            Command("Se&ttings...", ShowSettings),
+            new ToolStripSeparator(),
             _confirmDiscardItem
         ]);
 
@@ -203,8 +203,8 @@ public sealed class MainForm : Form, IMainView, IEditorView
         var view = new ToolStripMenuItem("&View");
         view.DropDownItems.AddRange(
         [
-            Command("Zoom &In", () => _canvas.ZoomBy(ButtonZoomStep), Keys.Control | Keys.Oemplus, needsDiagram: true, shortcutText: "Ctrl++"),
-            Command("Zoom &Out", () => _canvas.ZoomBy(1 / ButtonZoomStep), Keys.Control | Keys.OemMinus, needsDiagram: true, shortcutText: "Ctrl+-"),
+            Command("Zoom &In", () => _canvas.ZoomBy(_userSettings.Editor.ButtonZoomStep), Keys.Control | Keys.Oemplus, needsDiagram: true, shortcutText: "Ctrl++"),
+            Command("Zoom &Out", () => _canvas.ZoomBy(1 / _userSettings.Editor.ButtonZoomStep), Keys.Control | Keys.OemMinus, needsDiagram: true, shortcutText: "Ctrl+-"),
             Command("&Actual Size", () => _canvas.SetZoom(1f), Keys.Control | Keys.D0, needsDiagram: true),
             Command("&Fit to Window", () => _canvas.ZoomToFit(), Keys.Control | Keys.D9, needsDiagram: true),
             new ToolStripSeparator(),
@@ -229,8 +229,8 @@ public sealed class MainForm : Form, IMainView, IEditorView
             Button("Open", () => Committed(() => _presenter.Open())),
             Button("Save", () => Committed(() => _presenter.Save()), needsDiagram: true),
             new ToolStripSeparator(),
-            Button("Zoom -", () => _canvas.ZoomBy(1 / ButtonZoomStep), needsDiagram: true),
-            Button("Zoom +", () => _canvas.ZoomBy(ButtonZoomStep), needsDiagram: true),
+            Button("Zoom -", () => _canvas.ZoomBy(1 / _userSettings.Editor.ButtonZoomStep), needsDiagram: true),
+            Button("Zoom +", () => _canvas.ZoomBy(_userSettings.Editor.ButtonZoomStep), needsDiagram: true),
             Button("100%", () => _canvas.SetZoom(1f), needsDiagram: true),
             Button("Fit", () => _canvas.ZoomToFit(), needsDiagram: true)
         ]);
@@ -340,13 +340,13 @@ public sealed class MainForm : Form, IMainView, IEditorView
 
         _outerSplit.Panel1MinSize = 120;
         _outerSplit.Panel2MinSize = 300;
-        int left = Math.Clamp(230, _outerSplit.Panel1MinSize, Math.Max(_outerSplit.Panel1MinSize, _outerSplit.Width - _outerSplit.Panel2MinSize - _outerSplit.SplitterWidth));
+        int left = Math.Clamp(_userSettings.Editor.LeftPanelWidth, _outerSplit.Panel1MinSize, Math.Max(_outerSplit.Panel1MinSize, _outerSplit.Width - _outerSplit.Panel2MinSize - _outerSplit.SplitterWidth));
         _outerSplit.SplitterDistance = left;
 
         int innerWidth = _outerSplit.Width - left - _outerSplit.SplitterWidth;
         _innerSplit.Panel1MinSize = 200;
         _innerSplit.Panel2MinSize = 160;
-        _innerSplit.SplitterDistance = Math.Clamp(innerWidth - 300 - _innerSplit.SplitterWidth, _innerSplit.Panel1MinSize, Math.Max(_innerSplit.Panel1MinSize, innerWidth - _innerSplit.Panel2MinSize - _innerSplit.SplitterWidth));
+        _innerSplit.SplitterDistance = Math.Clamp(innerWidth - _userSettings.Editor.RightPanelWidth - _innerSplit.SplitterWidth, _innerSplit.Panel1MinSize, Math.Max(_innerSplit.Panel1MinSize, innerWidth - _innerSplit.Panel2MinSize - _innerSplit.SplitterWidth));
     }
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
@@ -398,7 +398,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
     {
         _showGridItem.Checked = _userSettings.ShowGrid;
         _showFramesItem.Checked = _userSettings.ShowFrames;
-        _confirmDiscardItem.Checked = _userSettings.ConfirmDiscardMessages;
+        _confirmDiscardItem.Checked = _userSettings.ConfirmDataLoss;
         _canvas.ShowGrid = _userSettings.ShowGrid;
         _canvas.ShowFrames = _userSettings.ShowFrames;
     }
@@ -413,13 +413,31 @@ public sealed class MainForm : Form, IMainView, IEditorView
         _userSettings.WindowMaximized = WindowState == FormWindowState.Maximized;
         _userSettings.ShowGrid = _showGridItem.Checked;
         _userSettings.ShowFrames = _showFramesItem.Checked;
-        _userSettings.ConfirmDiscardMessages = _confirmDiscardItem.Checked;
+        _userSettings.ConfirmDataLoss = _confirmDiscardItem.Checked;
         _userSettings.Save(UserSettings.DefaultPath);
     }
 
     private void UpdateZoomLabel() => _zoomLabel.Text = $"Zoom: {(int)Math.Round(_canvas.Zoom * 100)}%";
     private void UpdateCanvasStatus() => _sizeLabel.Text = _canvas.Diagram is { } d ? $"Canvas: {d.Canvas.SizeWidth}x{d.Canvas.SizeHeight}" : "";
     private void ShowAbout() => MessageBox.Show(this, "SequenceBlocker\nSequence diagram editor", "About", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+    private void ApplySettings()
+    {
+        _canvas.Options = _userSettings.Editor;
+        _canvas.RenderSettings = _userSettings.Render;
+        _messageTimer.Interval = _userSettings.Editor.MessageDurationMs;
+        _properties.RequestRefresh();
+    }
+    private void ShowSettings()
+    {
+        using var dialog = new SettingsDialog(_userSettings);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        _userSettings.Editor = dialog.Editor;
+        _userSettings.Render = dialog.Render_;
+        ApplySettings();
+        _userSettings.Save(UserSettings.DefaultPath);
+    }
 
     private void Committed(Action action)
     {

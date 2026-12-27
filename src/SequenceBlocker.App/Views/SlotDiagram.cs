@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using SequenceBlocker.App.Presenters;
+using SequenceBlocker.App.Settings;
 using SequenceBlocker.Core.Enums;
 using SequenceBlocker.Core.Model.Blocks;
 
@@ -7,14 +8,18 @@ namespace SequenceBlocker.App.Views;
 
 internal sealed class SlotDiagram : Panel
 {
-    private const int Half = 18;
+    private readonly int Half;
+    private readonly int BodyHeight;
     private const int BodyTop = 12;
-    private const int BodyHeight = 160;
+
     private readonly Block _block;
     private readonly IReadOnlyList<SlotInfo> _slots;
 
-    public SlotDiagram(Block block, IReadOnlyList<SlotInfo> slots, int width, Action<MessageSlot, bool> toggled)
+    public SlotDiagram(Block block, IReadOnlyList<SlotInfo> slots, int width, EditorSettings options, Action<MessageSlot, bool> toggled)
     {
+        Half = options.SlotDiagramHalfWidth;
+        BodyHeight = options.SlotDiagramHeight;
+
         _block = block;
         _slots = slots;
         Size = new Size(width, BodyHeight + 2 * BodyTop);
@@ -28,7 +33,7 @@ internal sealed class SlotDiagram : Panel
         }
     }
     private static bool IsRight(MessageSlot s) => s is MessageSlot.TopRight or MessageSlot.CenterRight or MessageSlot.BottomRight;
-    private static int Y(MessageSlot s) => BodyTop + (int)(BodyHeight * s switch
+    private int Y(MessageSlot s) => BodyTop + (int)(BodyHeight * s switch
     {
         MessageSlot.TopLeft or MessageSlot.TopRight => 0.12,
         MessageSlot.BottomLeft or MessageSlot.BottomRight => 0.88,

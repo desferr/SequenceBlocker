@@ -1,18 +1,50 @@
+using System.Drawing.Drawing2D;
 using SequenceBlocker.App.Presenters;
+using SequenceBlocker.App.Settings;
 using SequenceBlocker.Core.Enums;
 using SequenceBlocker.Core.Model.Blocks;
 using SequenceBlocker.Core.Model.Frames;
 
 namespace SequenceBlocker.App.Views;
 
+internal sealed class BorderBox : FlowLayoutPanel
+{
+    private readonly int _border;
+    private readonly Color _color;
+
+    public BorderBox(int width, int border, Color color)
+    {
+        _border = border;
+        _color = color;
+        FlowDirection = FlowDirection.TopDown;
+        WrapContents = false;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        MinimumSize = new Size(width, 0);
+        Padding = new Padding(border + 5);
+        Margin = new Padding(0, 0, 0, 10);
+        SetStyle(ControlStyles.ResizeRedraw, true);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using var pen = new Pen(_color, _border) { Alignment = PenAlignment.Inset };
+        e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+    }
+}
+
 internal sealed class PropertiesPanel : FlowLayoutPanel
 {
-    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 30 };
+    private readonly System.Windows.Forms.Timer _timer = new();
     private readonly List<Action> _commits = [];
     private InspectorPresenter? _inspector;
     private FramePresenter _frames = null!;
-    private EditingPresenter _editing = null!;
+    private EditingPresenter? _editing;
     private FrameKind _newKind = FrameKind.Opt;
+    private EditorSettings _options = new();
+    private BorderBox? _box;
+    private bool _separate;
     private bool _busy;
     private bool _building;
 
@@ -24,8 +56,7 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
         Padding = new Padding(6);
         _timer.Tick += (_, _) =>
         {
-            if (_busy || MouseButtons != MouseButtons.None) return;
-            Rebuild();
+            if (!_busy && MouseButtons == MouseButtons.None) Rebuild();
         };
         SizeChanged += (_, _) => RequestRefresh();
     }
@@ -37,7 +68,11 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
         _editing = editing;
         RequestRefresh();
     }
-    public void RequestRefresh() => _timer.Start();
+    public void RequestRefresh()
+    {
+        _timer.Interval = _editing?.Settings.Editor.RefreshDelayMs ?? _options.RefreshDelayMs;
+        _timer.Start();
+    }
 
     public void Commit()
     {
@@ -52,6 +87,7 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
     private static IEnumerable<Control> Descendants(Control root) => root.Controls.Cast<Control>().SelectMany(c => Descendants(c).Prepend(c));
 
     private int ContentWidth => Math.Max(200, Width - SystemInformation.VerticalScrollBarWidth - 16);
+    private int InnerWidth => ContentWidth - 2 * (_options.CardBorderWidth + 5) - 6;
 
     private void Do(Action action)
     {
@@ -68,13 +104,17 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
         var focused = Descendants(this).FirstOrDefault(c => c.Focused);
         string? focusName = focused?.Name;
         int caret = (focused as TextBox)?.SelectionStart ?? 0;
+        int scroll = -AutoScrollPosition.Y;
 
         _building = true;
+        _options = _editing?.Settings.Editor ?? _options;
         SuspendLayout();
         _commits.Clear();
+        _box = null;
         foreach (var c in Controls.Cast<Control>().ToArray()) c.Dispose();
         Build();
         ResumeLayout();
+        AutoScrollPosition = new Point(0, scroll);
         _building = false;
 
         if (!string.IsNullOrEmpty(focusName) && Descendants(this).FirstOrDefault(c => c.Name == focusName) is { } again)
@@ -85,7 +125,7 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
     }
     private void Build()
     {
-        if (_inspector?.Editor is not { } editor) Controls.Add(Text_("Open or create a diagram."));
+        if (_editing is null || _inspector?.Editor is not { } editor) Add(Text_("Open or create a diagram."));
         else if (_editing.SelectedFrame is { } frame) BuildFrame(frame);
         else if (_editing.SelectedCell is not { } cell)
         {
@@ -94,7 +134,7 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
         else
         {
             var area = _editing.SelectedArea!.Value;
-            if (area.Width * area.Height > 1) Controls.Add(Text_($"Area: {area.Width} x {area.Height} cells", bold: true));
+            if (area.Width * area.Height > 1) Add(Text_($"Area: {area.Width} x {area.Height} cells", bold: true));
             else BuildCell(cell);
             BuildAddFrame(area);
         }
@@ -102,7 +142,7 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
     private void BuildCell(Point cell)
     {
         var block = _inspector!.BlockAt(cell);
-        Controls.Add(Text_($"Cell ({cell.X}, {cell.Y}): " + block switch
+        Add(Text_($"Cell ({cell.X}, {cell.Y}): " + block switch
         {
             Activity a => $"Activity {a.Type}",
             Lifeline l => $"Lifeline {l.Type}",
@@ -111,39 +151,40 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
 
         if (block is Lifeline { ObjectInfo: { } info })
         {
-            Controls.Add(Text_("Class"));
-            var cls = Box("class", info.Class);
-            Controls.Add(cls);
-            Controls.Add(Text_("Name (optional)"));
-            var name = Box("name", info.Name);
-            Controls.Add(name);
+            StartBox("Object");
+            var cls = Field("Class", "class", info.Class);
+            var name = Field("Name (optional)", "name", info.Name);
             Bind([cls, name], () => _inspector.SetObjectInfo(cell, cls.Text, name.Text));
+            _box = null;
             return;
         }
 
         var slots = _inspector.Slots(cell);
         if (block is null || slots.Count == 0) return;
 
-        Controls.Add(new SlotDiagram(block, slots, ContentWidth, (slot, on) => Do(() => _inspector.SetSlot(cell, slot, on))));
+        StartBox("Connections");
+        Add(new SlotDiagram(block, slots, InnerWidth, _options, (slot, on) => Do(() => _inspector.SetSlot(cell, slot, on))));
 
         foreach (var s in slots.Where(s => s.Reason is not null))
         {
             var reason = Text_($"{s.Slot}: {s.Reason}");
             reason.ForeColor = SystemColors.GrayText;
-            Controls.Add(reason);
+            Add(reason);
         }
 
-        foreach (var s in slots.Where(s => s.Message is not null)) Controls.Add(Card(cell, s));
+        foreach (var s in slots.Where(s => s.Message is not null)) MessageBox_(cell, s);
+        _box = null;
     }
     private void BuildAddFrame(Rectangle area)
     {
-        Controls.Add(Text_("New frame", bold: true));
-        var kind = new ComboBox { Name = "new.kind", DropDownStyle = ComboBoxStyle.DropDownList, Width = ContentWidth };
+        StartBox("New frame");
+        var kind = new ComboBox { Name = "new.kind", DropDownStyle = ComboBoxStyle.DropDownList, Width = InnerWidth };
         foreach (var k in Enum.GetValues<FrameKind>().Where(k => k != FrameKind.Main)) kind.Items.Add(k);
         kind.SelectedItem = _newKind;
         kind.SelectedIndexChanged += (_, _) => _newKind = (FrameKind)kind.SelectedItem!;
-        Controls.Add(kind);
-        Controls.Add(Button_("Add frame", () => _frames.Create(_newKind, area)));
+        Param("Kind", kind);
+        Add(Button_("Add frame", () => _frames.Create(_newKind, area)));
+        _box = null;
     }
     private void BuildFrame(Frame frame)
     {
@@ -153,7 +194,7 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
             return;
         }
 
-        Controls.Add(Text_($"Frame: {frame.FrameType}", bold: true));
+        StartBox($"Frame: {frame.FrameType}");
         switch (frame)
         {
             case RefFrame r: 
@@ -172,8 +213,11 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
                 BuildCondition(frame, b.Condition);
                 break;
         }
+        Group();
         BuildBounds(frame);
-        Controls.Add(Button_("Delete frame", () => _editing.DeleteSelected()));
+        Group();
+        Add(Button_("Delete frame", () => _editing!.DeleteSelected()));
+        _box = null;
     }
     private void BuildCondition(Frame frame, string value)
     {
@@ -185,32 +229,36 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
         var name = Field("Method", "ref.name", frame.Name);
         var caller = Field("Called by", "ref.caller", frame.CalledBy ?? "");
         var result = Field("Result variable", "ref.result", frame.Result ?? "");
-        Controls.Add(Text_("Arguments"));
-        List<TextBox[]> args = null!;
+        Group();
+        Param("Arguments");
+        List<TextBox[]> args = [];
         void Apply() => _frames.SetRef(Current(frame), name.Text, caller.Text, args.Select(r => r[0].Text).ToList(), result.Text);
 
-        args = Rows(this, "ref.arg", (frame.Arguments ?? []).Select(a => new[] { a }), 1, ContentWidth, false, Apply);
+        args = Rows("ref.arg", (frame.Arguments ?? []).Select(a => new[] { a }), 1, false, Apply);
         Bind([name, caller, result], Apply);
     }
     private void BuildAlt(AltFrame frame)
     {
         var conditions = new List<TextBox>();
-        var rows = new List<TextBox>();
+        var starts = new List<TextBox>();
         int top = frame.FromCell.PosY;
 
-        bool Ready() => rows.All(r => int.TryParse(r.Text, out _));
-        void Apply() => _frames.SetAlt(Current(frame), rows.Select(r => int.Parse(r.Text) - top).ToList(), conditions.Select(c => c.Text).ToList());
+        bool Ready() => starts.All(r => int.TryParse(r.Text, out _));
+        void Apply() => _frames.SetAlt(Current(frame), starts.Select(r => int.Parse(r.Text) - top).ToList(), conditions.Select(c => c.Text).ToList());
 
         for (int i = 0; i < frame.CondAmount; i++)
         {
             int segment = i;
-            Controls.Add(Text_($"Segment {i + 1}", bold: true));
+            if (i > 0) Group();
+            Add(Text_($"Segment {i + 1}", bold: true));
+            _separate = false;
             conditions.Add(Field("Condition (empty = else)", $"alt.cond{i}", frame.Conditions[i]));
-            if (i > 0) rows.Add(Field("Starts at row", $"alt.row{i}", (top + frame.Delimiters[i - 1]).ToString()));
-            if (frame.CondAmount > 2) Controls.Add(Button_("Remove segment", () => _frames.RemoveSegment(Current(frame), segment)));
+            if (i > 0) starts.Add(Field("Starts at row", $"alt.row{i}", (top + frame.Delimiters[i - 1]).ToString()));
+            if (frame.CondAmount > 2) Add(Button_("Remove segment", () => _frames.RemoveSegment(Current(frame), segment)));
         }
-        Controls.Add(Button_("Add segment", () => _frames.AddSegment(Current(frame))));
-        Bind([.. conditions, .. rows], Apply, Ready);
+        Group();
+        Add(Button_("Add segment", () => _frames.AddSegment(Current(frame))));
+        Bind([.. conditions, .. starts], Apply, Ready);
     }
     private void BuildBounds(Frame frame)
     {
@@ -224,84 +272,22 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
     }
     private void BuildMain(MainFrame main)
     {
-        Controls.Add(Text_("Main frame (sd)", bold: true));
+        StartBox("Main frame (sd)");
         var name = Field("Method", "main.name", main.Name);
         var caller = Field("Called by", "main.caller", main.CalledBy);
         var result = Field("Result type", "main.result", main.ResultType);
-        Controls.Add(Text_("Arguments (name, type)"));
-        List<TextBox[]> args = null!;
+        Group();
+        Param("Arguments (name, type)");
+        List<TextBox[]> args = [];
 
         bool Ready() => args.All(r => string.IsNullOrWhiteSpace(r[0].Text) == string.IsNullOrWhiteSpace(r[1].Text));
         void Apply() => _frames.SetMain(name.Text, caller.Text, args.Select(r => (r[0].Text, r[1].Text)).ToList(), result.Text);
 
-        args = Rows(this, "main.arg", main.Arguments.Select(a => new[] { a.Name, a.Type }), 2, ContentWidth, false, Apply, Ready);
+        args = Rows("main.arg", main.Arguments.Select(a => new[] { a.Name, a.Type }), 2, false, Apply, Ready);
         Bind([name, caller, result], Apply, Ready);
+        _box = null;
     }
 
-    private Control Card(Point cell, SlotInfo slot)
-    {
-        var message = slot.Message!;
-        var pair = _inspector!.Pair(cell, slot);
-        bool locked = pair.Source is not null;
-        var data = pair.Source ?? message;
-        int width = ContentWidth - 16;
-
-        var card = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BorderStyle = BorderStyle.FixedSingle, Padding = new Padding(3) };
-        card.Controls.Add(Text_(slot.Slot.ToString(), bold: true, width));
-
-        var type = new ComboBox { Name = $"{slot.Slot}.type", DropDownStyle = ComboBoxStyle.DropDownList, Width = width };
-        foreach (var t in _inspector.AllowedTypes(cell, slot)) type.Items.Add(t);
-        type.SelectedItem = message.Type;
-        card.Controls.Add(type);
-
-        TextBox? name = null;
-        TextBox? variable = null;
-        List<TextBox[]> rows = [];
-
-        void Apply() => _inspector.Update(cell, slot.Slot, (MessageType)type.SelectedItem!, locked ? message.Name : name?.Text ?? message.Name, locked || !InspectorPresenter.HasArguments(message.Type) ? message.Arguments : rows.Select(r => r[0].Text).ToList(), variable?.Text ?? message.ResultVariable);
-
-        type.SelectionChangeCommitted += (_, _) => Do(Apply);
-
-        if (InspectorPresenter.HasName(data.Type))
-        {
-            card.Controls.Add(Text_(data.Type.IsCall() ? "Method" : "Value", false, width));
-            name = Box($"{slot.Slot}.name", data.Name, width, locked);
-            card.Controls.Add(name);
-        }
-
-        if (InspectorPresenter.HasArguments(data.Type) && (!locked || data.Arguments.Count > 0))
-        {
-            card.Controls.Add(Text_("Arguments", false, width));
-            rows = Rows(card, $"{slot.Slot}.arg", data.Arguments.Select(a => new[] { a }), 1, width, locked, () => Apply());
-        }
-
-        if (data.Type.IsInlineSource())
-        {
-            card.Controls.Add(Text_("Result variable", false, width));
-            variable = Box($"{slot.Slot}.var", data.ResultVariable ?? "", width, locked);
-            card.Controls.Add(variable);
-        }
-
-        var fields = new[] { name, locked ? null : variable }.OfType<TextBox>().ToList();
-        if (!locked) Bind(fields, Apply);
-
-        if (pair.Paired) card.Controls.Add(Text_(locked ? "Edit this arrow at its source." : "Paired.", false, width));
-        else if (pair.Targets.Count > 0)
-        {
-            card.Controls.Add(Text_("Pair with", false, width));
-            var targets = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = width };
-            foreach (var t in pair.Targets) targets.Items.Add(t);
-            targets.SelectedIndex = 0;
-            var add = new Button { Text = "Add pair", AutoSize = true };
-            add.Click += (_, _) => Do(() => _inspector.AddPair(cell, slot.Slot, ((PairTarget)targets.SelectedItem!).Column));
-            card.Controls.Add(targets);
-            card.Controls.Add(add);
-        }
-        else if (InspectorPresenter.PairType(message.Type) is not null) card.Controls.Add(Text_("No pair: add an activity in this row.", false, width));
-        else if (message.Type == MessageType.Create) card.Controls.Add(Text_("Needs a Newborn lifeline to the right.", false, width));
-
-        return card;
-    }
     private void Bind(IReadOnlyList<TextBox> boxes, Action apply, Func<bool>? ready = null)
     {
         bool dirty = false;
@@ -326,14 +312,13 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
             };
         }
     }
-    private Label Text_(string text, bool bold = false, int width = 0) => new() { Text = text, AutoSize = true, MaximumSize = new Size(width > 0 ? width : ContentWidth, 0), Font = bold ? new Font(Font, FontStyle.Bold) : Font };
-    private TextBox Box(string name, string text, int width = 0, bool readOnly = false) => new() { Name = name, Text = text, ReadOnly = readOnly, Width = width > 0 ? width : ContentWidth };
-    private T Current<T>(T captured) where T : Frame => _editing.SelectedFrame as T ?? captured;
-    private TextBox Field(string label, string name, string value)
+    private Label Text_(string text, bool bold = false) => new() { Text = text, AutoSize = true, MaximumSize = new Size(_box is null ? ContentWidth : InnerWidth, 0), Font = bold ? new Font(Font, FontStyle.Bold) : Font };
+    private static TextBox Box(string name, string text, int width, bool readOnly) => new() { Name = name, Text = text, ReadOnly = readOnly, Width = width };
+    private T Current<T>(T captured) where T : Frame => _editing!.SelectedFrame as T ?? captured;
+    private TextBox Field(string label, string name, string value, bool readOnly = false)
     {
-        Controls.Add(Text_(label));
-        var box = Box(name, value);
-        Controls.Add(box);
+        var box = Box(name, value, InnerWidth, readOnly);
+        Param(label, box);
         return box;
     }
     private Button Button_(string text, Action action)
@@ -342,15 +327,75 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
         button.Click += (_, _) => Do(action);
         return button;
     }
-    private List<TextBox[]> Rows(Control parent, string prefix, IEnumerable<string[]> values, int columns, int width, bool locked, Action apply, Func<bool>? ready = null)
+    private void MessageBox_(Point cell, SlotInfo slot)
+    {
+        var message = slot.Message!;
+        var pair = _inspector!.Pair(cell, slot);
+        bool locked = pair.Source is not null;
+        var data = pair.Source ?? message;
+
+        StartBox(slot.Slot.ToString());
+        var type = new ComboBox { Name = $"{slot.Slot}.type", DropDownStyle = ComboBoxStyle.DropDownList, Width = InnerWidth };
+        foreach (var t in _inspector.AllowedTypes(cell, slot)) type.Items.Add(t);
+        type.SelectedItem = message.Type;
+        Param("Type", type);
+
+        TextBox? name = null;
+        TextBox? variable = null;
+        List<TextBox[]> rows = [];
+
+        void Apply() => _inspector.Update(cell, slot.Slot, (MessageType)type.SelectedItem!, locked ? message.Name : name?.Text ?? message.Name, locked || !InspectorPresenter.HasArguments(message.Type) ? message.Arguments : rows.Select(r => r[0].Text).ToList(), variable?.Text ?? message.ResultVariable);
+
+        type.SelectionChangeCommitted += (_, _) => Do(Apply);
+
+        bool hasName = InspectorPresenter.HasName(data.Type);
+        bool hasArguments = InspectorPresenter.HasArguments(data.Type) && (!locked || data.Arguments.Count > 0);
+        if (hasName || hasArguments) Group();
+
+        if (hasName) name = Field(data.Type.IsCall() ? "Method" : "Value", $"{slot.Slot}.name", data.Name, locked);
+        if (hasArguments)
+        {
+            Param("Arguments");
+            rows = Rows($"{slot.Slot}.arg", data.Arguments.Select(a => new[] { a }), 1, locked, Apply);
+        }
+        if (data.Type.IsInlineSource()) variable = Field("Result variable", $"{slot.Slot}.var", data.ResultVariable ?? "", locked);
+        if (!locked) Bind(new[] { name, variable }.OfType<TextBox>().ToList(), Apply);
+
+        if (pair.Paired)
+        {
+            Group();
+            Add(Text_(locked ? "Edit this arrow at its source." : "Paired."));
+        }
+        else if (pair.Targets.Count > 0)
+        {
+            Group();
+            var targets = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = InnerWidth };
+            foreach (var t in pair.Targets) targets.Items.Add(t);
+            targets.SelectedIndex = 0;
+            Param("Pair with", targets);
+            Add(Button_("Add pair", () => _inspector.AddPair(cell, slot.Slot, ((PairTarget)targets.SelectedItem!).Column)));
+        }
+        else if (InspectorPresenter.PairType(message.Type) is not null)
+        {
+            Group();
+            Add(Text_("No pair: add an activity in this row."));
+        }
+        else if (message.Type == MessageType.Create)
+        {
+            Group();
+            Add(Text_("Needs a Newborn lifeline to the right."));
+        }
+    }
+    private List<TextBox[]> Rows(string prefix, IEnumerable<string[]> values, int columns, bool locked, Action apply, Func<bool>? ready = null)
     {
         var rows = new List<TextBox[]>();
+        int width = (InnerWidth - 6 * (columns - 1)) / columns;
         var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
-        parent.Controls.Add(list);
+        Add(list);
 
         void AddRow(string[]? value)
         {
-            var boxes = Enumerable.Range(0, columns).Select(i => Box($"{prefix}{rows.Count}.{i}", value?[i] ?? "", (width - 6 * (columns - 1)) / columns, locked)).ToArray();
+            var boxes = Enumerable.Range(0, columns).Select(i => Box($"{prefix}{rows.Count}.{i}", value?[i] ?? "", width, locked)).ToArray();
             rows.Add(boxes);
             var line = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
             line.Controls.AddRange(boxes);
@@ -368,6 +413,27 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
         foreach (var v in values) AddRow(v);
         if (!locked) AddRow(null);
         return rows;
+    }
+    private void Add(Control control) => (_box ?? (Control)this).Controls.Add(control);
+    private void StartBox(string title)
+    {
+        _box = new BorderBox(ContentWidth, _options.CardBorderWidth, _options.StrongLineColor);
+        Controls.Add(_box);
+        Add(Text_(title, bold: true));
+        Group();
+    }
+    private void Line(int thickness, Color color) => Add(new Panel { Size = new Size(InnerWidth, thickness), BackColor = color, Margin = new Padding(3, 5, 3, 5) } );
+    private void Group()
+    {
+        Line(_options.GroupLineWidth, _options.StrongLineColor);
+        _separate = false;
+    }
+    private void Param(string label, Control? editor = null)
+    {
+        if (_separate) Line(_options.ParameterLineWidth, _options.WeakLineColor);
+        Add(Text_(label));
+        if (editor is not null) Add(editor);
+        _separate = true;
     }
 
     protected override void Dispose(bool disposing)

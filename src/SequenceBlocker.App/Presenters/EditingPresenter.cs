@@ -26,6 +26,7 @@ public sealed class EditingPresenter
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
     }
 
+    public UserSettings Settings => _settings;
     public EditorTool ActiveTool { get; private set; } = EditorTool.Select;
     public Point? SelectedCell { get; private set; }
     public Rectangle? SelectedArea => SelectedCell is { } c && _anchor is { } a ? Rectangle.FromLTRB(Math.Min(a.X, c.X), Math.Min(a.Y, c.Y), Math.Max(a.X, c.X) + 1, Math.Max(a.Y, c.Y) + 1) : null;
@@ -133,6 +134,7 @@ public sealed class EditingPresenter
     {
         if (SelectedFrame is { } frame && _getEditor() is { } editor)
         {
+            if (frame is not MainFrame && !ConfirmLoss($"the {frame.FrameType} frame")) return;
             Report(editor.RemoveFrame(frame));
             return;
         }
@@ -218,7 +220,7 @@ public sealed class EditingPresenter
 
         if (!ConfirmDiscard(existing)) return;
 
-        var info = EditorTools.NeedsObjectInfo(tool) ? new ObjectInfo("Object", "") : null;
+        var info = EditorTools.NeedsObjectInfo(tool) ? new ObjectInfo(_settings.Editor.ClassName, "") : null;
 
         Report(editor.SetBlock(cell.X, cell.Y, EditorTools.CreateBlock(tool, info)));
     }
@@ -242,13 +244,18 @@ public sealed class EditingPresenter
         Info("Block copied.");
         return true;
     }
-    private bool ConfirmDiscard(Block? existing)
-    {
-        int count = existing.MessagesOrEmpty().Count;
-        if (!_settings.ConfirmDiscardMessages || count == 0) return true;
 
-        return _dialogs.Confirm($"The block in this cell has {count} message(s) that will be lost. Continue?");
+    public bool ConfirmLoss(string what) => !_settings.ConfirmDataLoss || _dialogs.Confirm($"This will delete {what}. Continue?");
+    private bool ConfirmDiscard(Block? block)
+    {
+        var parts = new List<string>();
+        if (block is Lifeline { ObjectInfo: { } o }) parts.Add($"the object \"{o.Name}:{o.Class}\"");
+        int count = block.MessagesOrEmpty().Count;
+        if (count > 0) parts.Add($"{count} message(s)");
+
+        return parts.Count == 0 || ConfirmLoss(string.Join(" and ", parts));
     }
+
     private (DiagramEditor Editor, Point Cell)? Target()
     {
         var editor = _getEditor();

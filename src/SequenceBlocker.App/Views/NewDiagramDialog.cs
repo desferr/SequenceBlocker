@@ -1,4 +1,5 @@
 using SequenceBlocker.App.Interfaces;
+using SequenceBlocker.App.Settings;
 using SequenceBlocker.Core.Model;
 
 namespace SequenceBlocker.App.Views;
@@ -12,7 +13,7 @@ internal sealed class NewDiagramDialog : Form
 
     public NewDiagramRequest? Result { get; private set; }
 
-    public NewDiagramDialog()
+    public NewDiagramDialog(EditorSettings options)
     {
         Text = "New diagram";
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -22,6 +23,10 @@ internal sealed class NewDiagramDialog : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(400, 290);
+
+        _name.Text = options.DiagramName;
+        _width.Value = options.DiagramWidth;
+        _height.Value = options.DiagramHeight;
 
         var ok = new Button { Text = "OK", AutoSize = true, MinimumSize = new Size(80, 28) };
         var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(80, 28), DialogResult = DialogResult.Cancel };

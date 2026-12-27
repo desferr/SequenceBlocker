@@ -4,6 +4,9 @@ namespace SequenceBlocker.Rendering;
 
 public sealed class ViewTransform
 {
+    private float _min = MinZoom;
+    private float _max = MaxZoom;
+
     public const float MinZoom = 0.25f;
     public const float MaxZoom = 4f;
 
@@ -30,6 +33,14 @@ public sealed class ViewTransform
         Clamp();
     }
 
+    public void SetZoomLimits(float min, float max)
+    {
+        _min = min;
+        _max = Math.Max(min, max);
+        Zoom = Math.Clamp(Zoom, _min, _max);
+        Clamp();
+    }
+
     public void Reset()
     {
         Zoom = 1f;
@@ -43,7 +54,7 @@ public sealed class ViewTransform
     public void ZoomAt(PointF screen, float factor) => SetZoomAt(screen, Zoom * factor);
     public void SetZoomAt(PointF screen, float zoom)
     {
-        float newZoom = Math.Clamp(zoom, MinZoom, MaxZoom);
+        float newZoom = Math.Clamp(zoom, _min, _max);
         var anchor = ScreenToLogical(screen);
         Zoom = newZoom;
         OffsetX = anchor.X - screen.X / newZoom;
@@ -70,7 +81,7 @@ public sealed class ViewTransform
 
         float availableWidth = Math.Max(Viewport.Width - 2 * marginPixels, 1);
         float availableHeight = Math.Max(Viewport.Height - 2 * marginPixels, 1);
-        Zoom = Math.Clamp(Math.Min(availableWidth / Content.Width, availableHeight / Content.Height), MinZoom, MaxZoom);
+        Zoom = Math.Clamp(Math.Min(availableWidth / Content.Width, availableHeight / Content.Height), _min, _max);
 
         OffsetX = 0;
         OffsetY = 0;

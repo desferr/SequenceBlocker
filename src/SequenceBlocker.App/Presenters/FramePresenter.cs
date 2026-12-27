@@ -22,11 +22,11 @@ public sealed class FramePresenter(IEditorView view, EditingPresenter editing, F
 
         Frame frame = kind switch
         {
-            FrameKind.Opt => new OptFrame(from, to, "condition"),
-            FrameKind.Loop => new LoopFrame(from, to, "condition"),
-            FrameKind.Break => new BreakFrame(from, to, "condition"),
-            FrameKind.Ref => new RefFrame(from, to, "method"),
-            FrameKind.Alt => new AltFrame(from, to, [area.Height / 2], ["condition", ""]),
+            FrameKind.Opt => new OptFrame(from, to, editing.Settings.Editor.Condition),
+            FrameKind.Loop => new LoopFrame(from, to, editing.Settings.Editor.Condition),
+            FrameKind.Break => new BreakFrame(from, to, editing.Settings.Editor.Condition),
+            FrameKind.Ref => new RefFrame(from, to, editing.Settings.Editor.MethodName),
+            FrameKind.Alt => new AltFrame(from, to, [area.Height / 2], [editing.Settings.Editor.Condition, ""]),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
 
@@ -81,6 +81,8 @@ public sealed class FramePresenter(IEditorView view, EditingPresenter editing, F
             Report("An alt frame needs at least two segments.");
             return;
         }
+
+        if (frame.Conditions[segment].Length > 0 && !editing.ConfirmLoss($"the segment \"{frame.Conditions[segment]}\"")) return;
 
         var delimiters = frame.Delimiters.ToList();
         var conditions = frame.Conditions.ToList();

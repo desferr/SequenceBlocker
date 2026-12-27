@@ -73,7 +73,7 @@ public sealed class FrameGeometry
         float wanted = ApproxTextWidth(TabText(layout.Frame)) + 2 * _s.FrameTabPaddingX;
         float max = Math.Max(layout.Rect.Width - _s.FrameTabRightMargin, 1);
         float width = Math.Min(Math.Max(wanted, _s.FrameTabMinWidth), max);
-        float height = Math.Min(_s.FrameTabHeight, layout.Rect.Height);
+        float height = Math.Min(Math.Max(_s.FrameTabHeight, _s.FontSize * 1.5f), layout.Rect.Height);
         return new RectangleF(layout.Rect.Left, layout.Rect.Top, width, height);
     }
     public PointF[] TabPolygon(RectangleF tab)

@@ -42,10 +42,10 @@ public sealed class InspectorPresenter(IEditorView view, IEditorDialogs dialogs,
     public static bool HasName(MessageType t) => t != MessageType.Create && !t.IsInlineReceiver();
     public static bool HasArguments(MessageType t) => t == MessageType.Create || (t.IsCall() && !t.IsInlineReceiver());
 
-    public static Message Make(MessageType type, string name, IEnumerable<string> args, string? variable)
+    public static Message Make(MessageType type, string name, IEnumerable<string> args, string? variable, string fallbackName = "method")
     {
         if (type.IsInlineReceiver()) return new Message(type);
-        if (type.IsInlineSource() && string.IsNullOrWhiteSpace(name)) name = "method";
+        if (type.IsInlineSource() && string.IsNullOrWhiteSpace(name)) name = fallbackName;
         return new Message(type, name, args.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()), type.IsInlineSource() ? variable : null);
     }
 
@@ -90,7 +90,7 @@ public sealed class InspectorPresenter(IEditorView view, IEditorDialogs dialogs,
         if (on && info.Message is null) Report(Write(cell, -1, new Message(DefaultType(BlockAt(cell)!, slot))));
         else if (!on && info.Message is not null)
         {
-            if (settings.ConfirmDiscardMessages && !dialogs.Confirm("Delete this message?")) return;
+            if (settings.ConfirmDataLoss && !dialogs.Confirm("Delete this message?")) return;
             Report(Write(cell, info.Index, null));
         }
     }
@@ -98,7 +98,7 @@ public sealed class InspectorPresenter(IEditorView view, IEditorDialogs dialogs,
     {
         if (Slots(cell).FirstOrDefault(s => s.Slot == slot) is not { Message: { } old } info) return;
 
-        var updated = Make(type, name, args, variable);
+        var updated = Make(type, name, args, variable, settings.Editor.MethodName);
         if (updated.Type == old.Type && updated.Name == old.Name && updated.ResultVariable == old.ResultVariable && updated.Arguments.SequenceEqual(old.Arguments)) return;
 
         Report(Write(cell, info.Index, updated));
