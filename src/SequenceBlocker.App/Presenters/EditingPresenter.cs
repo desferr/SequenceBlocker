@@ -4,6 +4,7 @@ using SequenceBlocker.App.Settings;
 using SequenceBlocker.Core.Common;
 using SequenceBlocker.Core.Enums;
 using SequenceBlocker.Core.Model.Blocks;
+using SequenceBlocker.Core.Model.Frames;
 using SequenceBlocker.Core.Services;
 
 namespace SequenceBlocker.App.Presenters;
@@ -15,6 +16,7 @@ public sealed class EditingPresenter
     private readonly Func<DiagramEditor?> _getEditor;
     private readonly UserSettings _settings;
     private Block? _clipboard;
+    private Point? _anchor;
 
     public EditingPresenter(IEditorView view, IEditorDialogs dialogs, Func<DiagramEditor?> getEditor, UserSettings settings)
     {
@@ -26,6 +28,8 @@ public sealed class EditingPresenter
 
     public EditorTool ActiveTool { get; private set; } = EditorTool.Select;
     public Point? SelectedCell { get; private set; }
+    public Rectangle? SelectedArea => SelectedCell is { } c && _anchor is { } a ? Rectangle.FromLTRB(Math.Min(a.X, c.X), Math.Min(a.Y, c.Y), Math.Max(a.X, c.X) + 1, Math.Max(a.Y, c.Y) + 1) : null;
+    public Frame? SelectedFrame { get; private set; }
     public bool HasClipboard => _clipboard is not null;
 
     public Block? SelectedBlock => SelectedCell is { } c ? _getEditor()?.Canvas.TryGetCell(c.X, c.Y)?.Block : null;
@@ -43,29 +47,41 @@ public sealed class EditingPresenter
         if (editor is null) return;
         if (cell is { } c && !editor.Canvas.InBounds(c.X, c.Y)) return;
 
-        SelectedCell = cell;
-        _view.SetSelection(cell);
+        Apply(cell, cell, null);
+    }
+    public void SelectFrame(Frame frame) => Apply(null, null, frame);
+    public void Extend(Point cell)
+    {
+        if (_getEditor()?.Canvas.InBounds(cell.X, cell.Y) != true) return;
+        Apply(_anchor ?? cell, cell, null);
     }
     public void Reset()
     {
-        SelectedCell = null;
-        _view.SetSelection(null);
+        Apply(null, null, null);
     }
     public void Escape()
     {
         SetTool(EditorTool.Select);
         Reset();
     }
-    public void MoveSelection(int dx, int dy)
+    public void MoveSelection(int dx, int dy, bool extend = false)
     {
-        var editor = _getEditor();
-        if (editor is null) return;
+        if (_getEditor() is not { } editor) return;
 
-        var canvas = editor.Canvas;
-        var next = SelectedCell is { } c ? new Point(Math.Clamp(c.X + dx, 0, canvas.SizeWidth - 1), Math.Clamp(c.Y + dy, 0, canvas.SizeHeight - 1)) : new Point(0, 0);
+        var next = SelectedCell is { } c ? new Point(Math.Clamp(c.X + dx, 0, editor.Canvas.SizeWidth - 1), Math.Clamp(c.Y + dy, 0, editor.Canvas.SizeHeight - 1)) : new Point(0, 0);
 
-        Select(next);
+        if (extend) Extend(next);
+        else Select(next);
         _view.EnsureCellVisible(next);
+    }
+    private void Apply(Point? anchor, Point? cell, Frame? frame)
+    {
+        _anchor = anchor;
+        SelectedCell = cell;
+        SelectedFrame = frame;
+        _view.SetSelection(cell);
+        _view.SetSelectedArea(SelectedArea);
+        _view.SetSelectedFrame(frame);
     }
 
     public void CellClicked(Point cell)
@@ -93,6 +109,18 @@ public sealed class EditingPresenter
         Select(cell);
         if (SelectedBlock is not null) EditSelected();
     }
+    public void CellDragged(Point cell)
+    {
+        if (ActiveTool == EditorTool.Select) Extend(cell);
+    }
+
+    public bool FrameTabClicked(Frame frame)
+    {
+        if (ActiveTool is not (EditorTool.Select or EditorTool.Eraser)) return false;
+        SelectFrame(frame);
+        if (ActiveTool == EditorTool.Eraser) DeleteSelected();
+        return true;
+    }
 
     public void PlaceBlock(EditorTool tool)
     {
@@ -103,11 +131,21 @@ public sealed class EditingPresenter
     }
     public void DeleteSelected()
     {
+        if (SelectedFrame is { } frame && _getEditor() is { } editor)
+        {
+            Report(editor.RemoveFrame(frame));
+            return;
+        }
         if (Target() is not { } t) return;
         Erase(t.Editor, t.Cell);
     }
     public void EditSelected()
     {
+        if (SelectedFrame is not null)
+        {
+            _view.FocusProperties();
+            return;
+        }
         if (Target() is not { } t) return;
         if (BlockAt(t.Editor, t.Cell) is null) Info("The cell is empty");
         else _view.FocusProperties();
@@ -162,7 +200,11 @@ public sealed class EditingPresenter
     }
     public void Revalidate()
     {
-        if (SelectedCell is { } c && _getEditor()?.Canvas.InBounds(c.X, c.Y) != true) Reset();
+        if (_getEditor() is not { } editor) return;
+        bool cellGone = SelectedCell is { } c && !editor.Canvas.InBounds(c.X, c.Y);
+        bool frameGone = SelectedFrame is { } f && !editor.Canvas.Frames.Contains(f);
+        bool anchorGone = _anchor is { } a && !editor.Canvas.InBounds(a.X, a.Y);
+        if (cellGone || frameGone || anchorGone) Reset();
     }
 
     private void Place(DiagramEditor editor, Point cell, EditorTool tool)

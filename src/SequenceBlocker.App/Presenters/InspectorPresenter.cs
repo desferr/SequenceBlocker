@@ -115,8 +115,9 @@ public sealed class InspectorPresenter(IEditorView view, IEditorDialogs dialogs,
         {
             if (arrows.Any(a => a.Source == end && a.Target is not null)) return new(true, null, []);
         }
-        else if (arrows.FirstOrDefault(a => a.Target == end)?.Source is { OnRef: null } from)
+        else if (arrows.FirstOrDefault(a => a.Target == end)?.Source is { } from)
         {
+            if (from.OnRef is not null) return new(true, null, []);
             var source = BlockAt(new Point(from.X, from.Y)).MessagesOrEmpty().FirstOrDefault(m => m.Type.GetSlot() == from.Slot);
             return new(true, source, []);
         }

@@ -1,4 +1,6 @@
 using SequenceBlocker.Core.Model;
+using SequenceBlocker.Core.Model.Frames;
+using SequenceBlocker.Core.Services;
 using SequenceBlocker.Rendering;
 using System.ComponentModel;
 
@@ -15,11 +17,14 @@ public sealed class CanvasControl : Control
 {
     private const float WheelScrollPixels = 60f;
     private const float ZoomPerNotch = 1.1f;
+    private const int EdgeZone = 30;
     private static readonly Color WorkspaceColor = Color.FromArgb(232, 232, 232);
+    private static readonly RenderSettings InvalidPreview = new() { SelectionColor = Color.Firebrick };
 
     private readonly HScrollBar _hBar = new();
     private readonly VScrollBar _vBar = new();
     private readonly ViewTransform _view = new();
+    private readonly System.Windows.Forms.Timer _autoScroll = new() { Interval = 30 };
 
     private RenderSettings _renderSettings = new();
     private DiagramRenderer _renderer;
@@ -28,14 +33,25 @@ public sealed class CanvasControl : Control
     private bool _showFrames = true;
 
     private bool _panning;
+    private bool _dragMoved;
     private Point _panLast;
     private Point? _hoveredCell;
     private Point? _selectedCell;
+    private Point _dragOrigin;
+    private enum Drag { None, Cells, MoveFrame, ResizeFrame }
+    private Drag _drag;
+    private Point _dragStart;
+    private Point _dragLast;
+    private Rectangle? _selectedArea;
+    private Rectangle? _preview;
+    private Frame? _selectedFrame;
 
     public event EventHandler? ViewChanged;
     public event EventHandler? HoveredCellChanged;
     public event EventHandler<CellMouseEventArgs>? CellMouseDown;
     public event EventHandler<CellMouseEventArgs>? CellDoubleClicked;
+    public event Action<Point>? CellDragged;
+    public event Action<Frame, Rectangle>? FrameDragged;
 
     public CanvasControl()
     {
@@ -54,6 +70,7 @@ public sealed class CanvasControl : Control
             _view.ScrollToPixels(_view.OffsetPixelsX, e.NewValue);
             AfterViewChanged(updateBars: false);
         };
+        _autoScroll.Tick += (_, _) => AutoScrollStep();
 
         Controls.Add(_hBar);
         Controls.Add(_vBar);
@@ -69,6 +86,10 @@ public sealed class CanvasControl : Control
             _diagram = value;
             _hoveredCell = null;
             _selectedCell = null;
+            _selectedArea = null;
+            _selectedFrame = null;
+            _preview = null;
+            _drag = Drag.None;
             UpdateContent();
             _view.Reset();
             AfterViewChanged(updateBars: true);
@@ -123,6 +144,31 @@ public sealed class CanvasControl : Control
         }
     }
 
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Func<Frame, bool>? FrameTabPressed { get; set; }
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Rectangle? SelectedArea
+    {
+        get => _selectedArea;
+        set 
+        {
+            _selectedArea = value;
+            Invalidate();
+        }
+    }
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Frame? SelectedFrame
+    {
+        get => _selectedFrame;
+        set
+        {
+            _selectedFrame = value;
+            Invalidate();
+        }
+    }
+
     public float Zoom => _view.Zoom;
     public Point? HoveredCell => _hoveredCell;
     private Rectangle ViewportRect => new(0, 0, Math.Max(ClientSize.Width - _vBar.Width, 0), Math.Max(ClientSize.Height - _hBar.Height, 0));
@@ -170,8 +216,32 @@ public sealed class CanvasControl : Control
         g.ScaleTransform(_view.Zoom, _view.Zoom);
         g.TranslateTransform(-_view.OffsetX, -_view.OffsetY);
         _renderer.Render(g, _diagram, _view.VisibleArea, _showGrid, _showFrames);
-        if (_selectedCell is { } selected && _diagram.Canvas.InBounds(selected.X, selected.Y)) SelectionOverlay.Draw(g, _renderer.Geometry, _renderSettings, selected.X, selected.Y);
+
+        var area = _selectedArea ?? (_selectedCell is { } c ? new Rectangle(c.X, c.Y, 1, 1) : (Rectangle?)null);
+        if (area is { } a) SelectionOverlay.Draw(g, _renderer.Geometry, _renderSettings, a.X, a.Y, a.Width, a.Height);
+
+        if (SelectedLayout() is { } layout)
+        {
+            using var pen = new Pen(_renderSettings.SelectionColor, 3);
+            g.DrawRectangle(pen, layout.Rect.X, layout.Rect.Y, layout.Rect.Width, layout.Rect.Height);
+            if (HandleRect() is { } handle)
+            {
+                using var brush = new SolidBrush(_renderSettings.SelectionColor);
+                g.FillRectangle(brush, handle);
+            }
+        }
+
+        if (_preview is { } p) SelectionOverlay.Draw(g, _renderer.Geometry, PreviewAllowed(p) ? _renderSettings : InvalidPreview, p.X, p.Y, p.Width, p.Height);
+
         g.Restore(state);
+    }
+    private bool PreviewAllowed(Rectangle cells)
+    {
+        if (_diagram is null || _selectedFrame is not { } frame) return false;
+        var canvas = _diagram.Canvas;
+        if (canvas.TryGetCell(cells.X, cells.Y) is not { } from || canvas.TryGetCell(cells.Right - 1, cells.Bottom - 1) is not { } to) return false;
+        if (frame is AltFrame alt && alt.Delimiters[^1] >= cells.Height) return false;
+        return FrameRules.CheckPlacement(canvas, frame, from, to) is null;
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -205,14 +275,24 @@ public sealed class CanvasControl : Control
             Capture = true;
             Cursor = Cursors.SizeAll;
         }
+        else if (e.Button == MouseButtons.Left && HandleRect() is { } handle && handle.Contains(Logical(e.Location)))
+        {
+            StartDrag(Drag.ResizeFrame, e.Location);
+        }
+        else if (e.Button == MouseButtons.Left && TabAt(e.Location) is { } frame && FrameTabPressed?.Invoke(frame) == true)
+        {
+            if (frame is not MainFrame && ReferenceEquals(frame, _selectedFrame)) StartDrag(Drag.MoveFrame, e.Location);
+        }
         else if (e.Button is MouseButtons.Left or MouseButtons.Right && CellAt(e.Location) is { } cell)
         {
             CellMouseDown?.Invoke(this, new CellMouseEventArgs(cell, e.Button, e.Location));
+            if (e.Button == MouseButtons.Left) StartDrag(Drag.Cells, e.Location);
         }
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
         base.OnMouseDoubleClick(e);
+        if (_selectedFrame is not null && TabAt(e.Location) is not null) return;
         if (e.Button == MouseButtons.Left && CellAt(e.Location) is { } cell) CellDoubleClicked?.Invoke(this, new CellMouseEventArgs(cell, e.Button, e.Location));
     }
     protected override void OnMouseMove(MouseEventArgs e)
@@ -225,15 +305,22 @@ public sealed class CanvasControl : Control
             _panLast = e.Location;
             AfterViewChanged(updateBars: true);
         }
+        else if (_drag != Drag.None)
+        {
+            ContinueDrag(e.Location);
+            UpdateHover(e.Location);
+        }
         else
         {
             UpdateHover(e.Location);
+            Cursor = HandleRect() is { } h && h.Contains(Logical(e.Location)) ? Cursors.SizeNWSE : TabAt(e.Location) is not null ? Cursors.Hand : Cursors.Default;
         }
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
         if (e.Button == MouseButtons.Middle) StopPanning();
+        if (e.Button == MouseButtons.Left && _drag != Drag.None) EndDrag();
     }
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
@@ -329,9 +416,118 @@ public sealed class CanvasControl : Control
         return _diagram.Canvas.InBounds(x, y) ? new Point(x, y) : null;
     }
 
+    private PointF Logical(Point screen) => _view.ScreenToLogical(screen);
+
+    private Point ClampedCell(Point screen)
+    {
+        var (x, y) = _renderer.Geometry.CellAt(Logical(screen));
+        return new Point(Math.Clamp(x, 0, _diagram!.Canvas.SizeWidth - 1), Math.Clamp(y, 0, _diagram.Canvas.SizeHeight - 1));
+    }
+
+    private Frame? TabAt(Point screen)
+    {
+        if (_diagram is null || !_showFrames || !ViewportRect.Contains(screen)) return null;
+        var geometry = _renderer.FrameGeometry;
+        var point = Logical(screen);
+        return geometry.Layout(_diagram.Canvas).Reverse().FirstOrDefault(l => geometry.TabRect(l).Contains(point))?.Frame;
+    }
+    private FrameLayout? SelectedLayout() => _diagram is null || !_showFrames || _selectedFrame is null ? null : _renderer.FrameGeometry.Layout(_diagram.Canvas).FirstOrDefault(l => ReferenceEquals(l.Frame, _selectedFrame));
+    private RectangleF? HandleRect()
+    {
+        if (SelectedLayout() is not { } layout || layout.Frame is MainFrame) return null;
+        float size = 12 / _view.Zoom;
+        return new RectangleF(layout.Rect.Right - size / 2, layout.Rect.Bottom - size / 2, size, size);
+    }
+
+    private void StartDrag(Drag kind, Point screen)
+    {
+        if ((MouseButtons & MouseButtons.Left) == 0) return;
+        _drag = kind;
+        _dragStart = _dragLast = ClampedCell(screen);
+        Capture = true;
+        _dragOrigin = screen;
+        _dragMoved = false;
+        _autoScroll.Start();
+    }
+    private void ContinueDrag(Point screen)
+    {
+        var cell = ClampedCell(screen);
+        if (cell == _dragLast) return;
+        _dragLast = cell;
+
+        if (_drag == Drag.Cells)
+        {
+            CellDragged?.Invoke(cell);
+            return;
+        }
+
+        var f = _selectedFrame!;
+        int x = f.FromCell.PosX;
+        int y = f.FromCell.PosY;
+        int w = f.ColumnCount;
+        int h = f.RowCount;
+        if (_drag == Drag.MoveFrame)
+        {
+            x = Math.Clamp(x + cell.X - _dragStart.X, 0, _diagram!.Canvas.SizeWidth - w);
+            y = Math.Clamp(y + cell.Y - _dragStart.Y, 0, _diagram.Canvas.SizeHeight - h);
+        }
+        else
+        {
+            w = Math.Max(cell.X - x + 1, 1);
+            h = Math.Max(cell.Y - y + 1, 1);
+        }
+        _preview = new Rectangle(x, y, w, h);
+        Invalidate();
+    }
+    private void EndDrag()
+    {
+        _autoScroll.Stop();
+        var preview = _preview;
+        var frame = _selectedFrame;
+        _drag = Drag.None;
+        _preview = null;
+        Invalidate();
+        if (preview is { } cells && frame is not null) FrameDragged?.Invoke(frame, cells);
+    }
+
+    private void AutoScrollStep()
+    {
+        if (_drag == Drag.None || (MouseButtons & MouseButtons.Left) == 0)
+        {
+            _autoScroll.Stop();
+            _drag = Drag.None;
+            _preview = null;
+            Invalidate();
+            return;
+        }
+
+        var mouse = PointToClient(MousePosition);
+        var threshold = SystemInformation.DragSize;
+        _dragMoved |= Math.Abs(mouse.X - _dragOrigin.X) > threshold.Width || Math.Abs(mouse.Y - _dragOrigin.Y) > threshold.Height;
+        if (!_dragMoved) return;
+
+        var view = ViewportRect;
+        float dx = EdgeSpeed(mouse.X, view.Width);
+        float dy = EdgeSpeed(mouse.Y, view.Height);
+        if (dx == 0 && dy == 0) return;
+
+        _view.ScrollByPixels(dx, dy);
+        AfterViewChanged(updateBars: true);
+        ContinueDrag(new Point(Math.Clamp(mouse.X, 0, Math.Max(view.Width - 1, 0)), Math.Clamp(mouse.Y, 0, Math.Max(view.Height - 1, 0))));
+    }
+    private static float EdgeSpeed(int position, int length)
+    {
+        int over = position < EdgeZone ? position - EdgeZone : position > length - EdgeZone ? position - (length - EdgeZone) : 0;
+        return Math.Clamp(over, -80, 80) * 0.6f;
+    }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _renderer.Dispose();
+        if (disposing)
+        {
+            _renderer.Dispose();
+            _autoScroll.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

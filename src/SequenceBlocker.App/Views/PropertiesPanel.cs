@@ -1,6 +1,7 @@
 using SequenceBlocker.App.Presenters;
 using SequenceBlocker.Core.Enums;
 using SequenceBlocker.Core.Model.Blocks;
+using SequenceBlocker.Core.Model.Frames;
 
 namespace SequenceBlocker.App.Views;
 
@@ -9,7 +10,9 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 30 };
     private readonly List<Action> _commits = [];
     private InspectorPresenter? _inspector;
-    private Func<Point?> _cell = () => null;
+    private FramePresenter _frames = null!;
+    private EditingPresenter _editing = null!;
+    private FrameKind _newKind = FrameKind.Opt;
     private bool _busy;
     private bool _building;
 
@@ -27,10 +30,11 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
         SizeChanged += (_, _) => RequestRefresh();
     }
 
-    public void Attach(InspectorPresenter inspector, Func<Point?> cell)
+    public void Attach(InspectorPresenter inspector, FramePresenter frames, EditingPresenter editing)
     {
         _inspector = inspector;
-        _cell = cell;
+        _frames = frames;
+        _editing = editing;
         RequestRefresh();
     }
     public void RequestRefresh() => _timer.Start();
@@ -81,13 +85,23 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
     }
     private void Build()
     {
-        if (_inspector?.Editor is null || _cell() is not { } cell)
+        if (_inspector?.Editor is not { } editor) Controls.Add(Text_("Open or create a diagram."));
+        else if (_editing.SelectedFrame is { } frame) BuildFrame(frame);
+        else if (_editing.SelectedCell is not { } cell)
         {
-            Controls.Add(Text_("Select a cell to edit it."));
-            return;
+            if (editor.Canvas.MainFrame is { } main) BuildMain(main);
         }
-
-        var block = _inspector.BlockAt(cell);
+        else
+        {
+            var area = _editing.SelectedArea!.Value;
+            if (area.Width * area.Height > 1) Controls.Add(Text_($"Area: {area.Width} x {area.Height} cells", bold: true));
+            else BuildCell(cell);
+            BuildAddFrame(area);
+        }
+    }
+    private void BuildCell(Point cell)
+    {
+        var block = _inspector!.BlockAt(cell);
         Controls.Add(Text_($"Cell ({cell.X}, {cell.Y}): " + block switch
         {
             Activity a => $"Activity {a.Type}",
@@ -121,6 +135,109 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
 
         foreach (var s in slots.Where(s => s.Message is not null)) Controls.Add(Card(cell, s));
     }
+    private void BuildAddFrame(Rectangle area)
+    {
+        Controls.Add(Text_("New frame", bold: true));
+        var kind = new ComboBox { Name = "new.kind", DropDownStyle = ComboBoxStyle.DropDownList, Width = ContentWidth };
+        foreach (var k in Enum.GetValues<FrameKind>().Where(k => k != FrameKind.Main)) kind.Items.Add(k);
+        kind.SelectedItem = _newKind;
+        kind.SelectedIndexChanged += (_, _) => _newKind = (FrameKind)kind.SelectedItem!;
+        Controls.Add(kind);
+        Controls.Add(Button_("Add frame", () => _frames.Create(_newKind, area)));
+    }
+    private void BuildFrame(Frame frame)
+    {
+        if (frame is MainFrame main)
+        {
+            BuildMain(main);
+            return;
+        }
+
+        Controls.Add(Text_($"Frame: {frame.FrameType}", bold: true));
+        switch (frame)
+        {
+            case RefFrame r: 
+                BuildRef(r); 
+                break;
+            case AltFrame a:
+                BuildAlt(a);
+                break;
+            case OptFrame o:
+                BuildCondition(frame, o.Condition);
+                break;
+            case LoopFrame l:
+                BuildCondition(frame, l.Condition);
+                break;
+            case BreakFrame b:
+                BuildCondition(frame, b.Condition);
+                break;
+        }
+        BuildBounds(frame);
+        Controls.Add(Button_("Delete frame", () => _editing.DeleteSelected()));
+    }
+    private void BuildCondition(Frame frame, string value)
+    {
+        var box = Field("Condition", "frame.condition", value);
+        Bind([box], () => _frames.SetCondition(Current(frame), box.Text));
+    }
+    private void BuildRef(RefFrame frame)
+    {
+        var name = Field("Method", "ref.name", frame.Name);
+        var caller = Field("Called by", "ref.caller", frame.CalledBy ?? "");
+        var result = Field("Result variable", "ref.result", frame.Result ?? "");
+        Controls.Add(Text_("Arguments"));
+        List<TextBox[]> args = null!;
+        void Apply() => _frames.SetRef(Current(frame), name.Text, caller.Text, args.Select(r => r[0].Text).ToList(), result.Text);
+
+        args = Rows(this, "ref.arg", (frame.Arguments ?? []).Select(a => new[] { a }), 1, ContentWidth, false, Apply);
+        Bind([name, caller, result], Apply);
+    }
+    private void BuildAlt(AltFrame frame)
+    {
+        var conditions = new List<TextBox>();
+        var rows = new List<TextBox>();
+        int top = frame.FromCell.PosY;
+
+        bool Ready() => rows.All(r => int.TryParse(r.Text, out _));
+        void Apply() => _frames.SetAlt(Current(frame), rows.Select(r => int.Parse(r.Text) - top).ToList(), conditions.Select(c => c.Text).ToList());
+
+        for (int i = 0; i < frame.CondAmount; i++)
+        {
+            int segment = i;
+            Controls.Add(Text_($"Segment {i + 1}", bold: true));
+            conditions.Add(Field("Condition (empty = else)", $"alt.cond{i}", frame.Conditions[i]));
+            if (i > 0) rows.Add(Field("Starts at row", $"alt.row{i}", (top + frame.Delimiters[i - 1]).ToString()));
+            if (frame.CondAmount > 2) Controls.Add(Button_("Remove segment", () => _frames.RemoveSegment(Current(frame), segment)));
+        }
+        Controls.Add(Button_("Add segment", () => _frames.AddSegment(Current(frame))));
+        Bind([.. conditions, .. rows], Apply, Ready);
+    }
+    private void BuildBounds(Frame frame)
+    {
+        var x1 = Field("From column", "b.x1", frame.FromCell.PosX.ToString());
+        var y1 = Field("From row", "b.y1", frame.FromCell.PosY.ToString());
+        var x2 = Field("To column", "b.x2", frame.ToCell.PosX.ToString());
+        var y2 = Field("To row", "b.y2", frame.ToCell.PosY.ToString());
+        TextBox[] all = [x1, y1, x2, y2];
+
+        Bind(all, () => _frames.SetBounds(Current(frame), Rectangle.FromLTRB(int.Parse(x1.Text), int.Parse(y1.Text), int.Parse(x2.Text) + 1, int.Parse(y2.Text) + 1)), () => all.All(b => int.TryParse(b.Text, out _)));
+    }
+    private void BuildMain(MainFrame main)
+    {
+        Controls.Add(Text_("Main frame (sd)", bold: true));
+        var name = Field("Method", "main.name", main.Name);
+        var caller = Field("Called by", "main.caller", main.CalledBy);
+        var result = Field("Result type", "main.result", main.ResultType);
+        Controls.Add(Text_("Arguments (name, type)"));
+        List<TextBox[]> args = null!;
+
+        bool Ready() => args.All(r => string.IsNullOrWhiteSpace(r[0].Text) == string.IsNullOrWhiteSpace(r[1].Text));
+        void Apply() => _frames.SetMain(name.Text, caller.Text, args.Select(r => (r[0].Text, r[1].Text)).ToList(), result.Text);
+
+        args = Rows(this, "main.arg", main.Arguments.Select(a => new[] { a.Name, a.Type }), 2, ContentWidth, false, Apply, Ready);
+        Bind([name, caller, result], Apply, Ready);
+    }
+
     private Control Card(Point cell, SlotInfo slot)
     {
         var message = slot.Message!;
@@ -139,9 +256,9 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
 
         TextBox? name = null;
         TextBox? variable = null;
-        var args = new List<TextBox>();
+        List<TextBox[]> rows = [];
 
-        void Apply() => _inspector.Update(cell, slot.Slot, (MessageType)type.SelectedItem!, locked ? message.Name : name?.Text ?? message.Name, locked || !InspectorPresenter.HasArguments(message.Type) ? message.Arguments : args.Select(a => a.Text).ToList(), variable?.Text ?? message.ResultVariable);
+        void Apply() => _inspector.Update(cell, slot.Slot, (MessageType)type.SelectedItem!, locked ? message.Name : name?.Text ?? message.Name, locked || !InspectorPresenter.HasArguments(message.Type) ? message.Arguments : rows.Select(r => r[0].Text).ToList(), variable?.Text ?? message.ResultVariable);
 
         type.SelectionChangeCommitted += (_, _) => Do(Apply);
 
@@ -155,23 +272,7 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
         if (InspectorPresenter.HasArguments(data.Type) && (!locked || data.Arguments.Count > 0))
         {
             card.Controls.Add(Text_("Arguments", false, width));
-            var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
-            card.Controls.Add(list);
-
-            void AddArgument(string value)
-            {
-                var box = Box($"{slot.Slot}.arg{args.Count}", value, width, locked);
-                args.Add(box);
-                list.Controls.Add(box);
-                box.TextChanged += (_, _) =>
-                {
-                    if (box == args[^1] && box.TextLength > 0) AddArgument("");
-                };
-                Bind([box], Apply);
-            }
-
-            foreach (var a in data.Arguments) AddArgument(a);
-            if (!locked) AddArgument("");
+            rows = Rows(card, $"{slot.Slot}.arg", data.Arguments.Select(a => new[] { a }), 1, width, locked, () => Apply());
         }
 
         if (data.Type.IsInlineSource())
@@ -201,12 +302,12 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
 
         return card;
     }
-    private void Bind(IReadOnlyList<TextBox> boxes, Action apply)
+    private void Bind(IReadOnlyList<TextBox> boxes, Action apply, Func<bool>? ready = null)
     {
         bool dirty = false;
         void Commit()
         {
-            if (!dirty || _building) return;
+            if (!dirty || _building || ready?.Invoke() == false) return;
             dirty = false;
             Do(apply);
         }
@@ -227,6 +328,47 @@ internal sealed class PropertiesPanel : FlowLayoutPanel
     }
     private Label Text_(string text, bool bold = false, int width = 0) => new() { Text = text, AutoSize = true, MaximumSize = new Size(width > 0 ? width : ContentWidth, 0), Font = bold ? new Font(Font, FontStyle.Bold) : Font };
     private TextBox Box(string name, string text, int width = 0, bool readOnly = false) => new() { Name = name, Text = text, ReadOnly = readOnly, Width = width > 0 ? width : ContentWidth };
+    private T Current<T>(T captured) where T : Frame => _editing.SelectedFrame as T ?? captured;
+    private TextBox Field(string label, string name, string value)
+    {
+        Controls.Add(Text_(label));
+        var box = Box(name, value);
+        Controls.Add(box);
+        return box;
+    }
+    private Button Button_(string text, Action action)
+    {
+        var button = new Button { Text = text, AutoSize = true };
+        button.Click += (_, _) => Do(action);
+        return button;
+    }
+    private List<TextBox[]> Rows(Control parent, string prefix, IEnumerable<string[]> values, int columns, int width, bool locked, Action apply, Func<bool>? ready = null)
+    {
+        var rows = new List<TextBox[]>();
+        var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
+        parent.Controls.Add(list);
+
+        void AddRow(string[]? value)
+        {
+            var boxes = Enumerable.Range(0, columns).Select(i => Box($"{prefix}{rows.Count}.{i}", value?[i] ?? "", (width - 6 * (columns - 1)) / columns, locked)).ToArray();
+            rows.Add(boxes);
+            var line = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+            line.Controls.AddRange(boxes);
+            list.Controls.Add(line);
+
+            foreach (var box in boxes)
+            {
+                box.TextChanged += (_, _) =>
+                {
+                    if (rows[^1].Contains(box) && box.TextLength > 0) AddRow(null);
+                };
+            }
+            Bind(boxes, apply, ready);
+        }
+        foreach (var v in values) AddRow(v);
+        if (!locked) AddRow(null);
+        return rows;
+    }
 
     protected override void Dispose(bool disposing)
     {

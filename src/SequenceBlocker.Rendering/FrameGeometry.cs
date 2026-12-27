@@ -97,14 +97,9 @@ public sealed class FrameGeometry
     }
     public static string RefBodyText(RefFrame f)
     {
-        bool hasCaller = !string.IsNullOrWhiteSpace(f.CalledBy);
-        bool hasResult = !string.IsNullOrWhiteSpace(f.Result);
-        if (!hasCaller && f.Arguments is null && !hasResult) return f.Name;
-
-        string prefix = hasCaller ? f.CalledBy + "." : "";
-        string args = string.Join(", ", f.Arguments ?? []);
-        string result = hasResult ? $": {f.Result}" : "";
-        return $"sd {prefix}{f.Name}({args}){result}";
+        string variable = string.IsNullOrWhiteSpace(f.Result) ? "" : $"{f.Result} = ";
+        string caller = string.IsNullOrWhiteSpace(f.CalledBy) ? "" : f.CalledBy + ".";
+        return $"{variable}sd {caller}{f.Name}({string.Join(", ", f.Arguments ?? [])})";
     }
 
     public IReadOnlyList<float> DividerYs(FrameLayout layout)

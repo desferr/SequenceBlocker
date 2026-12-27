@@ -36,7 +36,7 @@ internal static class SampleDiagram
         AddFrame(e, new AltFrame(e.C(1, 3), e.C(4, 5), [1, 2], ["a > 0", "a < 0", ""]));
         AddFrame(e, new OptFrame(e.C(0, 8), e.C(3, 9), "x > 0"));
         AddFrame(e, new BreakFrame(e.C(5, 8), e.C(7, 9), "done"));
-        AddFrame(e, new RefFrame(e.C(0, 10), e.C(7, 10), "audit", "Client", ["u"], "bool"));
+        AddFrame(e, new RefFrame(e.C(0, 10), e.C(7, 10), "audit", "Client", ["u"], "ok"));
 
         var main = e.Canvas.MainFrame!;
         main.Name = "login";

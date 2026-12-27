@@ -56,4 +56,6 @@ public sealed class Canvas
         SizeWidth = newWidth;
         SizeHeight = newHeight;
     }
+
+    internal void ReplaceFrame(Frame old, Frame replacement) => _frames[_frames.IndexOf(old)] = replacement;
 }

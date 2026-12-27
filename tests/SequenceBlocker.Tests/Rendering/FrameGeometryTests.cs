@@ -152,27 +152,12 @@ public class FrameGeometryTests
     }
 
     [Fact]
-    public void RefBodyText_OnlyName_WhenNothingElseIsGiven()
+    public void RefBodyText_HasSdParentheses_AndAssignsResult()
     {
         var e = NewEditor();
-        Assert.Equal("calc", FrameGeometry.RefBodyText(new RefFrame(e.C(0, 1), e.C(1, 2), "calc")));
-    }
-
-    [Fact]
-    public void RefBodyText_FullSignature()
-    {
-        var e = NewEditor();
-        var f = new RefFrame(e.C(0, 1), e.C(1, 2), "calc", "A", ["x", "y"], "int");
-        Assert.Equal("sd A.calc(x, y): int", FrameGeometry.RefBodyText(f));
-    }
-
-    [Fact]
-    public void RefBodyText_OmitsMissingParts()
-    {
-        var e = NewEditor();
-        Assert.Equal("sd calc(x)", FrameGeometry.RefBodyText(new RefFrame(e.C(0, 1), e.C(1, 2), "calc", null, ["x"], null)));
-        Assert.Equal("sd calc(): int", FrameGeometry.RefBodyText(new RefFrame(e.C(0, 1), e.C(1, 2), "calc", null, null, "int")));
-        Assert.Equal("sd A.calc()", FrameGeometry.RefBodyText(new RefFrame(e.C(0, 1), e.C(1, 2), "calc", "A", null, null)));
+        Assert.Equal("sd calc()", FrameGeometry.RefBodyText(new RefFrame(e.C(0, 1), e.C(1, 2), "calc")));
+        Assert.Equal("res = sd A.calc(x, y)",
+            FrameGeometry.RefBodyText(new RefFrame(e.C(0, 1), e.C(1, 2), "calc", "A", ["x", "y"], "res")));
     }
 
     [Fact]

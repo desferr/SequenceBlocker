@@ -2,6 +2,7 @@ using SequenceBlocker.App.Interfaces;
 using SequenceBlocker.App.Presenters;
 using SequenceBlocker.App.Settings;
 using SequenceBlocker.Core.Model;
+using SequenceBlocker.Core.Model.Frames;
 
 namespace SequenceBlocker.App.Views;
 
@@ -12,6 +13,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
 
     private readonly MainPresenter _presenter;
     private readonly EditingPresenter _editing;
+    private readonly FramePresenter _framePresenter;
     private readonly UserSettings _userSettings = UserSettings.Load(UserSettings.DefaultPath);
 
     private readonly CanvasControl _canvas = new() { Dock = DockStyle.Fill };
@@ -61,7 +63,8 @@ public sealed class MainForm : Form, IMainView, IEditorView
 
         _presenter = new MainPresenter(this, new WinFormsDialogs(this));
         _editing = new EditingPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings);
-        _properties.Attach(new InspectorPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings), () => _editing.SelectedCell);
+        _framePresenter = new FramePresenter(this, _editing, () => _presenter.Editor);
+        _properties.Attach(new InspectorPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings), _framePresenter, _editing);
 
         if (initialPath is not null) Shown += (_, _) => _presenter.OpenPath(initialPath);
     }
@@ -98,6 +101,16 @@ public sealed class MainForm : Form, IMainView, IEditorView
         _toolLabel.Text = $"Tool: {EditorTools.Title(tool)}";
     }
     public void FocusProperties() => _properties.FocusFirst();
+    public void SetSelectedArea(Rectangle? cells)
+    {
+        _canvas.SelectedArea = cells;
+        _properties.RequestRefresh();
+    }
+    public void SetSelectedFrame(Frame? frame)
+    {
+        _canvas.SelectedFrame = frame;
+        _properties.RequestRefresh();
+    }
 
     public void ShowMessage(string text, MessageKind kind)
     {
@@ -140,6 +153,9 @@ public sealed class MainForm : Form, IMainView, IEditorView
         _canvas.CellMouseDown += OnCanvasCellMouseDown;
         _canvas.CellDoubleClicked += (_, e) => _editing.CellDoubleClicked(e.Cell);
         _canvas.KeyDown += OnCanvasKeyDown;
+        _canvas.FrameTabPressed = frame => _editing.FrameTabClicked(frame);
+        _canvas.CellDragged += cell => _editing.CellDragged(cell);
+        _canvas.FrameDragged += (frame, cells) => _framePresenter.SetBounds(frame, cells);
 
         _messageTimer.Tick += (_, _) =>
         {
@@ -271,7 +287,8 @@ public sealed class MainForm : Form, IMainView, IEditorView
     {
         if (e.Button == MouseButtons.Left)
         {
-            _editing.CellClicked(e.Cell);
+            if ((ModifierKeys & Keys.Shift) != 0 && _editing.ActiveTool == EditorTool.Select) _editing.Extend(e.Cell);
+            else _editing.CellClicked(e.Cell);
         }
         else
         {
@@ -281,6 +298,15 @@ public sealed class MainForm : Form, IMainView, IEditorView
     }
     private void OnCanvasKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Modifiers == Keys.Shift && e.KeyCode is Keys.Left or Keys.Right or Keys.Up or Keys.Down)
+        {
+            int dx = e.KeyCode == Keys.Left ? -1 : e.KeyCode == Keys.Right ? 1 : 0;
+            int dy = e.KeyCode == Keys.Up ? -1 : e.KeyCode == Keys.Down ? 1 : 0;
+            _editing.MoveSelection(dx, dy, extend: true);
+            e.Handled = e.SuppressKeyPress = true;
+            return;
+        }
+
         if (e.Modifiers != Keys.None) return;
 
         switch (e.KeyCode)

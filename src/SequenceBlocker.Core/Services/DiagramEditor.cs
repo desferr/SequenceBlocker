@@ -179,6 +179,35 @@ public sealed class DiagramEditor
         OnChanged();
         return OperationResult.Ok();
     }
+    public OperationResult ReplaceFrame(Frame old, Frame replacement)
+    {
+        Guard.NotNull(old, nameof(old));
+        Guard.NotNull(replacement, nameof(replacement));
+        if (old is MainFrame || replacement is MainFrame) return OperationResult.Fail("MainFrame cannot be replaced.");
+        if (!Canvas.Frames.Contains(old)) return OperationResult.Fail("This frame is not on the diagram.");
+        if (!Canvas.Owns(replacement.FromCell) || !Canvas.Owns(replacement.ToCell)) return OperationResult.Fail("The frame must use cells of this canvas.");
+
+        var error = FrameRules.CheckPlacement(Canvas, old, replacement.FromCell, replacement.ToCell);
+        if (error is not null) return OperationResult.Fail(error);
+
+        Canvas.ReplaceFrame(old, replacement);
+        OnChanged();
+        return OperationResult.Ok();
+    }
+    public OperationResult SetMainFrame(string name, string calledBy, IReadOnlyList<Argument> arguments, string resultType)
+    {
+        if (Canvas.MainFrame is not { } main) return OperationResult.Fail("There is no main frame.");
+        if (string.IsNullOrWhiteSpace(name)) return OperationResult.Fail("The method name cannot be empty.");
+
+        if (main.Name == name.Trim() && main.CalledBy == calledBy.Trim() && main.ResultType == resultType.Trim() && main.Arguments.SequenceEqual(arguments)) return OperationResult.Ok();
+
+        main.Name = name.Trim();
+        main.CalledBy = calledBy.Trim();
+        main.ResultType = resultType.Trim();
+        main.SetArguments(arguments);
+        OnChanged();
+        return OperationResult.Ok();
+    }
     private string? CheckAddFrame(Frame frame)
     {
         Guard.NotNull(frame, nameof(frame));
