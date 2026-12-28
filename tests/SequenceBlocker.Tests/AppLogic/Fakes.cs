@@ -15,6 +15,8 @@ internal sealed class FakeView : IMainView
     public void RefreshDiagram() => RefreshCalls++;
     public void SetTitle(string title) => Title = title;
     public void SetCommandsEnabled(bool hasDiagram) => CommandsEnabled = hasDiagram;
+    public void RestoreDiagram(Diagram previous, Diagram current) => Diagram = current;
+    public void SetHistoryState(bool canUndo, bool canRedo) { }
 }
 
 internal sealed class FakeDialogs : IDialogs

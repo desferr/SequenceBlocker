@@ -23,6 +23,7 @@ public sealed class EditorSettings
     [Category("Window")] public int RightPanelWidth { get; set; } = 300;
     [Category("Window")] public int MessageDurationMs { get; set; } = 5000;
     [Category("Window")] public Color ErrorColor { get; set; } = Color.Firebrick;
+    [Category("Window")] public int HistoryDepth { get; set; } = 100;
 
     [Category("Properties panel")] public int RefreshDelayMs { get; set; } = 30;
     [Category("Properties panel")] public int CardBorderWidth { get; set; } = 2;
@@ -57,6 +58,7 @@ public sealed class EditorSettings
         LeftPanelWidth = Math.Clamp(LeftPanelWidth, 120, 1000);
         RightPanelWidth = Math.Clamp(RightPanelWidth, 160, 1000);
         MessageDurationMs = Math.Clamp(MessageDurationMs, 500, 60000);
+        HistoryDepth = Math.Clamp(HistoryDepth, 1, 1000);
         RefreshDelayMs = Math.Clamp(RefreshDelayMs, 10, 1000);
         CardBorderWidth = Math.Clamp(CardBorderWidth, 1, 10);
         GroupLineWidth = Math.Clamp(GroupLineWidth, 1, 10);

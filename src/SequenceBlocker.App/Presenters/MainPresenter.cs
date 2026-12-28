@@ -14,17 +14,24 @@ public sealed class MainPresenter
     private readonly IDialogs _dialogs;
     private DiagramEditor? _editor;
 
-    public MainPresenter(IMainView view, IDialogs dialogs)
+    private readonly Func<int>? _historyDepth;
+    private DiagramHistory? _history;
+    private string _saved = "";
+
+    public MainPresenter(IMainView view, IDialogs dialogs, Func<int>? historyDepth = null)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
+        _historyDepth = historyDepth;
         UpdateView();
     }
 
     public DiagramEditor? Editor => _editor;
 
     public string? FilePath { get; private set; }
-    public bool IsDirty { get; private set; }
+    public bool IsDirty => _history is not null && _history.Current != _saved;
+    public bool CanUndo => _history?.CanUndo == true;
+    public bool CanRedo => _history?.CanRedo == true;
 
     public string Title => _editor is null ? AppName : $"{(IsDirty ? "*" : "")}{DisplayName} - {AppName}";
     private string DisplayName => FilePath is not null ? Path.GetFileName(FilePath) : _editor?.Diagram.Name ?? "";
@@ -87,6 +94,35 @@ public sealed class MainPresenter
         };
     }
 
+    public void Undo()
+    {
+        if (CanUndo) Restore(_history!.Undo());
+    }
+    public void Redo()
+    {
+        if (CanRedo) Restore(_history!.Redo());
+    }
+    private void Restore(OperationResult<Diagram> result)
+    {
+        if (!result.IsSuccess)
+        {
+            _dialogs.ShowError(result.Error!);
+            return;
+        }
+
+        var previous = _editor!.Diagram;
+        Bind(result.Value);
+        _view.RestoreDiagram(previous, result.Value);
+        UpdateView();
+    }
+
+    private void Bind(Diagram diagram)
+    {
+        if (_editor is not null) _editor.Changed -= OnEditorChanged;
+        _editor = new DiagramEditor(diagram);
+        _editor.Changed += OnEditorChanged;
+    }
+
     private void LoadFrom(string path)
     {
         OperationResult<Diagram> result;
@@ -122,26 +158,24 @@ public sealed class MainPresenter
         }
 
         FilePath = path;
-        IsDirty = false;
+        _saved = _history!.Current;
         UpdateView();
         return true;
     }
 
     private void Attach(Diagram diagram, string? path)
     {
-        if (_editor is not null) _editor.Changed -= OnEditorChanged;
-
-        _editor = new DiagramEditor(diagram);
-        _editor.Changed += OnEditorChanged;
+        Bind(diagram);
+        _history = new DiagramHistory(diagram, _historyDepth);
+        _saved = _history.Current;
         FilePath = path;
-        IsDirty = false;
 
         _view.SetDiagram(diagram);
         UpdateView();
     }
     private void OnEditorChanged(object? sender, EventArgs e)
     {
-        IsDirty = true;
+        _history!.Record(_editor!.Diagram);
         _view.RefreshDiagram();
         UpdateView();
     }
@@ -150,6 +184,7 @@ public sealed class MainPresenter
     {
         _view.SetTitle(Title);
         _view.SetCommandsEnabled(_editor is not null);
+        _view.SetHistoryState(CanUndo, CanRedo);
     }
 
     private string SuggestedFileName()

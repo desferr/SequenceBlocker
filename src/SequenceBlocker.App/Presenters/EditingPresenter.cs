@@ -3,6 +3,7 @@ using SequenceBlocker.App.Interfaces;
 using SequenceBlocker.App.Settings;
 using SequenceBlocker.Core.Common;
 using SequenceBlocker.Core.Enums;
+using SequenceBlocker.Core.Model;
 using SequenceBlocker.Core.Model.Blocks;
 using SequenceBlocker.Core.Model.Frames;
 using SequenceBlocker.Core.Services;
@@ -193,6 +194,22 @@ public sealed class EditingPresenter
         if (_getEditor() is { } editor) Report(editor.SetInfo(name, description));
     }
 
+    public void Rebind(Diagram previous, Diagram current)
+    {
+        if (SelectedFrame is not { } old)
+        {
+            Revalidate();
+            return;
+        }
+
+        var frames = current.Canvas.Frames;
+        int index = previous.Canvas.Frames.ToList().IndexOf(old);
+
+        var match = frames.FirstOrDefault(f => f.FrameType == old.FrameType && f.FromCell.PosX == old.FromCell.PosX && f.FromCell.PosY == old.FromCell.PosY && f.ToCell.PosX == old.ToCell.PosX && f.ToCell.PosY == old.ToCell.PosY) ?? (index >= 0 && index < frames.Count && frames[index].FrameType == old.FrameType ? frames[index] : null);
+
+        if (match is null) Reset();
+        else SelectFrame(match);
+    }
     public void ResizeCanvas(int width, int height)
     {
         if (_getEditor() is not { } editor) return;
@@ -268,13 +285,6 @@ public sealed class EditingPresenter
         return (editor, cell);
     }
     private static Block? BlockAt(DiagramEditor editor, Point cell) => editor.Canvas.TryGetCell(cell.X, cell.Y)?.Block;
-    private static EditorTool ToolFor(LifelineType type) => type switch
-    {
-        LifelineType.Start => EditorTool.LifelineStart,
-        LifelineType.Newborn => EditorTool.LifelineNewborn,
-        LifelineType.Standard => EditorTool.LifelineStandard,
-        _ => EditorTool.LifelineEnd
-    };
     private void Report(OperationResult result)
     {
         if (result.IsSuccess) _view.ShowMessage("", MessageKind.Info);

@@ -191,6 +191,15 @@ public sealed class CanvasControl : Control
         AfterViewChanged(updateBars: true);
     }
 
+    public void ReplaceDiagram(Diagram diagram)
+    {
+        _diagram = diagram;
+        _drag = Drag.None;
+        _preview = null;
+        _selectedFrame = null;
+        RefreshDiagram();
+    }
+
     public void ZoomBy(float factor)
     {
         _view.ZoomAt(ViewportCenter, factor);

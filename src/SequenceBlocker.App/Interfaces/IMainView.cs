@@ -8,4 +8,6 @@ public interface IMainView
     void RefreshDiagram();
     void SetTitle(string title);
     void SetCommandsEnabled(bool hasDiagram);
+    void RestoreDiagram(Diagram previous, Diagram current);
+    void SetHistoryState(bool canUndo, bool canRedo);
 }

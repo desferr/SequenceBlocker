@@ -32,21 +32,12 @@ public sealed class MainForm : Form, IMainView, IEditorView
     private readonly ToolStripMenuItem _showFramesItem = new("Show &Frames") { CheckOnClick = true };
     private readonly ToolStripMenuItem _confirmDiscardItem = new("Confirm before deleting &data") { CheckOnClick = true };
 
+    private readonly List<ToolStripItem> _undoItems = [];
+    private readonly List<ToolStripItem> _redoItems = [];
+
     private readonly List<ToolStripItem> _needsDiagram = [];
 
-    public bool IsEditingText
-    {
-        get
-        {
-            Control? c = ActiveControl;
-            while (c is not null)
-            {
-                if (c is TextBoxBase or UpDownBase) return true;
-                c = (c as ContainerControl)?.ActiveControl;
-            }
-            return false;
-        }
-    }
+    public bool IsEditingText => EditedControl() is not null;
 
     public MainForm(string? initialPath = null)
     {
@@ -59,7 +50,7 @@ public sealed class MainForm : Form, IMainView, IEditorView
         ApplyViewSettings();
         ApplySettings();
 
-        _presenter = new MainPresenter(this, new WinFormsDialogs(this, _userSettings));
+        _presenter = new MainPresenter(this, new WinFormsDialogs(this, _userSettings), () => _userSettings.Editor.HistoryDepth);
         _editing = new EditingPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings);
         _framePresenter = new FramePresenter(this, _editing, () => _presenter.Editor);
         _properties.Attach(new InspectorPresenter(this, new WinFormsEditorDialogs(this), () => _presenter.Editor, _userSettings), _framePresenter, _editing);
@@ -73,6 +64,14 @@ public sealed class MainForm : Form, IMainView, IEditorView
         _editing.Reset();
         UpdateCanvasStatus();
         _diagramPanel.ShowDiagram(diagram);
+    }
+    public void RestoreDiagram(Diagram previous, Diagram current)
+    {
+        _canvas.ReplaceDiagram(current);
+        _editing.Rebind(previous, current);
+        _diagramPanel.ShowDiagram(current);
+        _properties.RequestRefresh();
+        UpdateCanvasStatus();
     }
     public void RefreshDiagram()
     {
@@ -108,6 +107,11 @@ public sealed class MainForm : Form, IMainView, IEditorView
     {
         _canvas.SelectedFrame = frame;
         _properties.RequestRefresh();
+    }
+    public void SetHistoryState(bool canUndo, bool canRedo)
+    {
+        foreach (var item in _undoItems) item.Enabled = canUndo;
+        foreach (var item in _redoItems) item.Enabled = canRedo;
     }
 
     public void ShowMessage(string text, MessageKind kind)
@@ -183,6 +187,9 @@ public sealed class MainForm : Form, IMainView, IEditorView
         var edit = new ToolStripMenuItem("&Edit");
         edit.DropDownItems.AddRange(
         [
+            Track(_undoItems, Command("&Undo", Undo, Keys.Control | Keys.Z)),
+            Track(_redoItems, Command("&Redo", Redo, Keys.Control | Keys.Y)),
+            new ToolStripSeparator(),
             Command("&Apply Tool", () => _editing.ApplyTool(), needsDiagram: true, shortcutText: "Space"),
             new ToolStripSeparator(),
             Command("Cu&t", () => _editing.Cut(), Keys.Control | Keys.X, needsDiagram: true),
@@ -228,6 +235,9 @@ public sealed class MainForm : Form, IMainView, IEditorView
             Button("New", () => Committed(() => _presenter.NewDiagram())),
             Button("Open", () => Committed(() => _presenter.Open())),
             Button("Save", () => Committed(() => _presenter.Save()), needsDiagram: true),
+            new ToolStripSeparator(),
+            Track(_undoItems, Button("Undo", Undo)),
+            Track(_redoItems, Button("Redo", Redo)),
             new ToolStripSeparator(),
             Button("Zoom -", () => _canvas.ZoomBy(1 / _userSettings.Editor.ButtonZoomStep), needsDiagram: true),
             Button("Zoom +", () => _canvas.ZoomBy(_userSettings.Editor.ButtonZoomStep), needsDiagram: true),
@@ -366,7 +376,17 @@ public sealed class MainForm : Form, IMainView, IEditorView
 
     protected override bool ProcessCmdKey(ref System.Windows.Forms.Message msg, Keys keyData)
     {
-        if (IsEditingText && keyData is Keys.Delete or (Keys.Control | Keys.C) or (Keys.Control | Keys.V) or (Keys.Control | Keys.X)) return false;
+        var edited = EditedControl();
+        if (edited is not null && keyData is Keys.Delete or (Keys.Control | Keys.C) or (Keys.Control | Keys.V) or (Keys.Control | Keys.X)) return false;
+
+        if (keyData == (Keys.Control | Keys.Z) && edited is TextBoxBase { CanUndo: true }) return false;
+
+        if (keyData is (Keys.Control | Keys.Y) or (Keys.Control | Keys.Shift | Keys.Z))
+        {
+            if (edited is not TextBoxBase { CanUndo: true } )Redo();
+            return true;
+        }
+
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
@@ -392,6 +412,17 @@ public sealed class MainForm : Form, IMainView, IEditorView
         }
 
         if (_userSettings.WindowMaximized) WindowState = FormWindowState.Maximized;
+    }
+
+    private Control? EditedControl()
+    {
+        Control? c = ActiveControl;
+        while (c is not null)
+        {
+            if (c is TextBoxBase or UpDownBase) return c;
+            c = (c as ContainerControl)?.ActiveControl;
+        }
+        return null;
     }
 
     private void ApplyViewSettings()
@@ -437,6 +468,15 @@ public sealed class MainForm : Form, IMainView, IEditorView
         _userSettings.Render = dialog.Render_;
         ApplySettings();
         _userSettings.Save(UserSettings.DefaultPath);
+    }
+
+    private void Undo() => Committed(() => _presenter.Undo());
+    private void Redo() => Committed(() => _presenter.Redo());
+
+    private static T Track<T>(List<ToolStripItem> list, T item) where T : ToolStripItem
+    {
+        list.Add(item);
+        return item;
     }
 
     private void Committed(Action action)

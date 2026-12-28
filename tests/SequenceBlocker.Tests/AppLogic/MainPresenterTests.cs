@@ -359,4 +359,19 @@ public class MainPresenterTests : IDisposable
 
         Assert.False(p.ConfirmCanClose());
     }
+
+    [Fact]
+    public void Undo_BackToSavedState_ClearsDirty()
+    {
+        var p = WithNewDiagram();
+        MakeDirty(p);
+
+        p.Undo();
+        Assert.False(p.IsDirty);
+        Assert.True(p.Editor!.Canvas.GetCell(1, 1).IsEmpty);
+
+        p.Redo();
+        Assert.True(p.IsDirty);
+        Assert.False(p.Editor!.Canvas.GetCell(1, 1).IsEmpty);
+    }
 }
